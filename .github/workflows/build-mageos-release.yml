@@ -100,6 +100,10 @@ jobs:
     # e2e-check back in the success() set below.
     if: ${{ inputs.mageos_release != '' }}
     needs: [ deploy ]
+    # The suite is fetched from a public repository and nothing here writes,
+    # so the token the called workflow runs with needs no more than this.
+    permissions:
+      contents: read
     uses: mage-os/github-actions/.github/workflows/e2e.yaml@main
     with:
       magento_repository: ${{ inputs.repo }}
