@@ -191,6 +191,19 @@ function composerStability(string $version): string
  *
  * Constraints here look like "~8.3.0||~8.4.0||~8.5.0", so the lowest version
  * mentioned anywhere in the constraint is the answer.
+ *
+ * This is deliberately the floor of the supported range, patch level included:
+ * "~8.3.0" resolves at exactly 8.3.0, so a dependency requiring ">=8.3.5" is
+ * rejected and the solver drops to an older release of it. That is not a bug to
+ * work around by rounding the patch level up (8.3.99 and the like). A release
+ * declaring "~8.3.0" promises to install on 8.3.0, so a bundled package that
+ * needs 8.3.5 is a genuine inconsistency between what the metapackage claims to
+ * support and what it ships, and rounding up would hide it.
+ *
+ * No package in the resolved tree constrains PHP below the minor today, so this
+ * has never fired. If resolution ever does fail on a php constraint, read it as
+ * a question about the release's declared support range before treating it as a
+ * release blocker. Raised in review of PR #384 by @rhoerr.
  */
 function minimumPhpVersion(array $require): ?string
 {
