@@ -72,6 +72,16 @@ Three different things can go wrong, and only one of them is a release blocker. 
 | `resolved.previous_resolution_failed` | The already-published **previous** version no longer resolves | **Not** a blocker for this release. The resolved diff is unavailable, but `resolved.new_packages` still holds the new tree — report it, and note the previous version's breakage separately |
 | `resolved.environment_error` | composer is missing or older than 2.3 | An environment problem, not a release finding. Fix the environment and rerun before reporting on the dependency surface |
 
+One exception to read carefully before calling the first row a blocker: `platform_php` is
+the **floor** of the release's supported range including the patch level, so `~8.3.0` is
+resolved at exactly 8.3.0. A dependency requiring `>=8.3.5` is therefore rejected there. If
+`composer_output` shows the failure is about a php constraint rather than a missing package,
+that is a question about the release's declared support range — a package that needs 8.3.5
+inside a release promising `~8.3.0` cannot install on a supported PHP, which is worth
+raising, but it is a different finding from an unpublished pin and should be reported as
+such. No package in the tree constrains PHP below the minor today, so this has not yet
+happened.
+
 The blocker case usually means a dependency was pinned from a git tag that was never
 published to Packagist — the build resolves pins from git tags, and nothing else in the
 pipeline checks they are installable.
