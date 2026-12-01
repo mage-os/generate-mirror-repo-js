@@ -24,7 +24,11 @@ declare(strict_types=1);
  * Both versions are also resolved in full with composer, so the report covers
  * packages that arrive transitively behind a newly bundled one. A metapackage
  * diff alone cannot see those: bundling a single package can pull in a dozen.
- * Pass --no-resolve to skip it (needs composer on PATH and a few minutes).
+ * Pass --no-resolve to skip it (needs composer 2.3+ on PATH and a few minutes).
+ *
+ * Each version is resolved under the stability its own version string implies
+ * and at the lowest PHP its require set allows, so the locked set is what an
+ * install on a supported PHP would actually get.
  */
 
 const PACKAGES = [
@@ -149,6 +153,89 @@ function classifyChange(string $old, string $new, string $prevVersion, string $n
 }
 
 /**
+ * The composer stability flag a version string implies.
+ *
+ * Mirrors getVersionStability() in src/package-modules.js, which the build uses
+ * to set minimum-stability on the metapackages it generates. A prerelease
+ * preview such as 4.1.0-rc1 pulls in prerelease packages, and resolving it under
+ * a hard-coded 'stable' rejects them and reports a perfectly good release as
+ * uninstallable.
+ */
+function composerStability(string $version): string
+{
+    $v = strtolower($version);
+
+    if (str_starts_with($v, 'dev-') || str_contains($v, '-dev')) {
+        return 'dev';
+    }
+    if (str_contains($v, '-alpha') || preg_match('/-a\d/', $v)) {
+        return 'alpha';
+    }
+    if (str_contains($v, '-beta')) {
+        return 'beta';
+    }
+    if (str_contains($v, '-rc')) {
+        return 'RC';
+    }
+
+    return 'stable';
+}
+
+/**
+ * The lowest PHP version a require set allows, as a concrete platform version.
+ *
+ * Resolution has to happen at the release's minimum PHP rather than the
+ * runner's. At 8.3, symfony/serializer and friends resolve to 7.4.x; on a PHP
+ * 8.4 runner with platform requirements ignored outright the solver takes 8.x
+ * instead, and the report then describes versions no supported install can use.
+ *
+ * Constraints here look like "~8.3.0||~8.4.0||~8.5.0", so the lowest version
+ * mentioned anywhere in the constraint is the answer.
+ */
+function minimumPhpVersion(array $require): ?string
+{
+    $constraint = $require['php'] ?? null;
+    if (!is_string($constraint)) {
+        return null;
+    }
+
+    preg_match_all('/(\d+)\.(\d+)(?:\.(\d+))?/', $constraint, $matches, PREG_SET_ORDER);
+
+    $lowest = null;
+    foreach ($matches as $m) {
+        $version = sprintf('%d.%d.%d', (int)$m[1], (int)$m[2], (int)($m[3] ?? 0));
+        if ($lowest === null || version_compare($version, $lowest, '<')) {
+            $lowest = $version;
+        }
+    }
+
+    return $lowest;
+}
+
+/**
+ * The composer version on PATH, or null if it could not be run.
+ *
+ * --ignore-platform-req=ext-* needs composer 2.3. That wildcard is what keeps
+ * extensions ignored while the php constraint stays enforced against
+ * config.platform; without it the only option is ignoring every platform
+ * requirement, which is the behaviour being fixed here. An older composer is
+ * therefore an environment problem to report, not a release blocker.
+ */
+function composerVersion(): ?string
+{
+    exec('composer --version --no-interaction 2>&1', $output, $status);
+    if ($status !== 0) {
+        return null;
+    }
+
+    if (preg_match('/\b(\d+\.\d+\.\d+)\b/', implode(' ', $output), $m)) {
+        return $m[1];
+    }
+
+    return null;
+}
+
+/**
  * Resolve a metapackage's require set in full, the way an install would.
  *
  * The metapackage diff only sees direct requires, so a newly bundled package
@@ -158,12 +245,15 @@ function classifyChange(string $old, string $new, string $prevVersion, string $n
  *
  * Returns ['packages' => [name => version]] or ['error' => '...'].
  */
-function resolveTree(string $repoUrl, array $require): array
+function resolveTree(string $repoUrl, array $require, string $version): array
 {
     $dir = sys_get_temp_dir() . '/mageos-resolve-' . bin2hex(random_bytes(6));
     if (!mkdir($dir, 0777, true)) {
         return ['error' => "Could not create {$dir}"];
     }
+
+    $stability = composerStability($version);
+    $minimumPhp = minimumPhpVersion($require);
 
     $root = [
         'name' => 'mageos/release-analysis',
@@ -172,16 +262,26 @@ function resolveTree(string $repoUrl, array $require): array
             ['type' => 'composer', 'url' => $repoUrl],
             ['type' => 'composer', 'url' => 'https://repo.packagist.org'],
         ],
-        'minimum-stability' => 'stable',
+        'minimum-stability' => $stability,
         'prefer-stable' => true,
     ];
+
+    // Pin the platform PHP to the release's own minimum so the solver picks what
+    // a supported install gets, not what the runner's PHP happens to allow.
+    if ($minimumPhp !== null) {
+        $root['config'] = ['platform' => ['php' => $minimumPhp]];
+    }
+
     file_put_contents($dir . '/composer.json', json_encode($root, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
-    // --ignore-platform-reqs so the analysis does not depend on the PHP and
-    // extensions of whoever runs it; this asks about package availability.
+    // Extensions stay ignored, so the analysis does not depend on what the
+    // runner has loaded. The php constraint is deliberately NOT ignored: it is
+    // enforced against config.platform.php above.
     $cmd = 'cd ' . escapeshellarg($dir)
         . ' && COMPOSER_NO_AUDIT=1 COMPOSER_NO_INTERACTION=1 composer update'
-        . ' --dry-run --ignore-platform-reqs --no-plugins 2>&1';
+        . ' --dry-run --no-plugins'
+        . ' --ignore-platform-req=' . escapeshellarg('ext-*')
+        . ' --ignore-platform-req=' . escapeshellarg('lib-*') . ' 2>&1';
 
     exec($cmd, $output, $status);
     $text = implode("\n", $output);
@@ -208,15 +308,24 @@ function resolveTree(string $repoUrl, array $require): array
         return ['error' => 'resolved, but no locked packages were parsed', 'composer_output' => $text];
     }
 
-    return ['packages' => $packages];
+    return [
+        'packages' => $packages,
+        'minimum_stability' => $stability,
+        'platform_php' => $minimumPhp,
+    ];
 }
 
 /**
  * Diff two resolved trees, separating packages that are newly bundled on
  * purpose from the ones that merely came along behind them.
  */
-function diffResolved(array $prev, array $new, array $directRequire): array
-{
+function diffResolved(
+    array $prev,
+    array $new,
+    array $directRequire,
+    string $prevVersion,
+    string $newVersion
+): array {
     $added = [];
     $transitiveOnly = [];
     foreach ($new as $name => $version) {
@@ -235,17 +344,28 @@ function diffResolved(array $prev, array $new, array $directRequire): array
         }
     }
 
+    // Every Mage-OS package moves from one release version to the next, which in
+    // a typical release is the overwhelming majority of the changed set and says
+    // nothing on its own. Count those and keep 'changed' for the dependencies
+    // that moved for a reason of their own.
     $changed = [];
+    $releaseBumps = [];
     foreach ($new as $name => $version) {
-        if (isset($prev[$name]) && $prev[$name] !== $version) {
-            $changed[$name] = ['old' => $prev[$name], 'new' => $version];
+        if (!isset($prev[$name]) || $prev[$name] === $version) {
+            continue;
         }
+        if ($prev[$name] === $prevVersion && $version === $newVersion) {
+            $releaseBumps[] = $name;
+            continue;
+        }
+        $changed[$name] = ['old' => $prev[$name], 'new' => $version];
     }
 
     ksort($added);
     ksort($transitiveOnly);
     ksort($removed);
     ksort($changed);
+    sort($releaseBumps);
 
     return [
         'prev_total' => count($prev),
@@ -254,6 +374,10 @@ function diffResolved(array $prev, array $new, array $directRequire): array
         'added_transitive_only' => $transitiveOnly,
         'removed' => $removed,
         'changed' => $changed,
+        'changed_release_bumps' => [
+            'count' => count($releaseBumps),
+            'packages' => $releaseBumps,
+        ],
     ];
 }
 
@@ -339,26 +463,81 @@ function main(): void
     // inside its tree anyway.
     if ($args['resolve']) {
         $pce = $result['packages']['product-community-edition'] ?? [];
-        if (isset($pce['new_require'], $pce['prev_require'])) {
+        $composer = composerVersion();
+
+        if ($composer === null || version_compare($composer, '2.3.0', '<')) {
+            $result['resolved'] = [
+                'environment_error' => $composer === null
+                    ? 'composer could not be run; it must be on PATH to resolve the release'
+                    : "composer {$composer} is too old: 2.3.0 or newer is needed for"
+                        . ' --ignore-platform-req=ext-*',
+                'is_release_blocker' => false,
+            ];
+            fwrite(STDERR, "WARNING: skipped full resolution; see 'resolved.environment_error'\n");
+        } elseif (isset($pce['new_require'], $pce['prev_require'])) {
+            // Anything any metapackage names was chosen deliberately.
+            // product-community-edition alone is not enough: most third-party
+            // packages are required by magento2-base, and judging "nobody asked
+            // for this" against one metapackage mislabels all of them.
+            $directRequire = [];
+            foreach ($result['packages'] as $pkg) {
+                $directRequire += $pkg['new_require'] ?? [];
+            }
+
             fwrite(STDERR, "Resolving {$newVersion} in full (this takes a few minutes)...\n");
-            $newTree = resolveTree($sourceUrl, $pce['new_require']);
+            $newTree = resolveTree($sourceUrl, $pce['new_require'], $newVersion);
 
             fwrite(STDERR, "Resolving {$prevVersion} in full...\n");
-            $prevTree = resolveTree(PRODUCTION_REPO, $pce['prev_require']);
+            $prevTree = resolveTree(PRODUCTION_REPO, $pce['prev_require'], $prevVersion);
 
-            if (isset($newTree['error']) || isset($prevTree['error'])) {
+            if (isset($newTree['error'])) {
+                // The release being analysed cannot be installed. This is the
+                // only resolution failure that is a release blocker.
                 $result['resolved'] = [
-                    'error' => $newTree['error'] ?? $prevTree['error'],
-                    'failed_version' => isset($newTree['error']) ? $newVersion : $prevVersion,
-                    'composer_output' => $newTree['composer_output'] ?? $prevTree['composer_output'] ?? null,
+                    'error' => $newTree['error'],
+                    'failed_version' => $newVersion,
+                    'is_release_blocker' => true,
+                    'composer_output' => $newTree['composer_output'] ?? null,
                 ];
-                fwrite(STDERR, "WARNING: full resolution failed; see 'resolved.error' in the report\n");
+                fwrite(STDERR, "WARNING: {$newVersion} does not resolve; see 'resolved.error'\n");
+            } elseif (isset($prevTree['error'])) {
+                // The already-published previous version stopped resolving, e.g.
+                // a dependency it pinned was removed from Packagist. That says
+                // nothing about the new release, so report the new tree and only
+                // leave out the diff that cannot be computed.
+                $result['resolved'] = [
+                    'previous_resolution_failed' => [
+                        'version' => $prevVersion,
+                        'error' => $prevTree['error'],
+                        'composer_output' => $prevTree['composer_output'] ?? null,
+                    ],
+                    'is_release_blocker' => false,
+                    'new_total' => count($newTree['packages']),
+                    'new_packages' => $newTree['packages'],
+                    'minimum_stability' => $newTree['minimum_stability'] ?? null,
+                    'platform_php' => $newTree['platform_php'] ?? null,
+                ];
+                fwrite(
+                    STDERR,
+                    "WARNING: {$prevVersion} does not resolve, so there is no resolved diff;"
+                    . " {$newVersion} resolved and is reported in full\n"
+                );
             } else {
                 $result['resolved'] = diffResolved(
                     $prevTree['packages'],
                     $newTree['packages'],
-                    $pce['new_require']
-                );
+                    $directRequire,
+                    $prevVersion,
+                    $newVersion
+                ) + [
+                    'is_release_blocker' => false,
+                    'minimum_stability' => $newTree['minimum_stability'] ?? null,
+                    'platform_php' => $newTree['platform_php'] ?? null,
+                    // Each tree is resolved at its own minimum PHP. When a
+                    // release raises the floor these differ, and some of the
+                    // diff follows from that rather than from the release.
+                    'platform_php_previous' => $prevTree['platform_php'] ?? null,
+                ];
             }
         }
     }
@@ -386,9 +565,20 @@ function main(): void
         $result['summary']['resolved_packages_added'] = count($result['resolved']['added']);
         $result['summary']['resolved_packages_added_transitive_only'] =
             count($result['resolved']['added_transitive_only']);
+        $result['summary']['resolved_packages_removed'] = count($result['resolved']['removed']);
+        $result['summary']['resolved_packages_changed'] = count($result['resolved']['changed']);
+        $result['summary']['resolved_release_version_bumps'] =
+            $result['resolved']['changed_release_bumps']['count'];
         $result['summary']['resolved_total'] = $result['resolved']['new_total'];
     } elseif (isset($result['resolved']['error'])) {
         $result['summary']['resolution_failed'] = $result['resolved']['failed_version'];
+        $result['summary']['resolution_is_release_blocker'] = true;
+    } elseif (isset($result['resolved']['previous_resolution_failed'])) {
+        $result['summary']['previous_resolution_failed'] = $prevVersion;
+        $result['summary']['resolution_is_release_blocker'] = false;
+        $result['summary']['resolved_total'] = $result['resolved']['new_total'];
+    } elseif (isset($result['resolved']['environment_error'])) {
+        $result['summary']['resolution_skipped'] = $result['resolved']['environment_error'];
     }
 
     echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";

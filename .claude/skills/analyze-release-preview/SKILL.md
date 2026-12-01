@@ -48,14 +48,33 @@ By default the script also resolves **both** versions in full with composer and 
 locked sets, under `resolved` in the output. Do not skip this. A metapackage diff only sees
 direct requires, so a single newly bundled package hides everything it depends on: Mage-OS
 4.0.0 bundled one assistant package and gained 24 third-party packages behind it, none of
-which appeared in the metapackage diff. Resolution needs composer on PATH and takes a few
-minutes.
+which appeared in the metapackage diff. Resolution needs **composer 2.3 or newer** on PATH
+and takes a few minutes.
 
-**If `resolved.error` is set, stop and report that first.** It means composer cannot resolve
-the release at all, so it cannot be installed. The usual cause is a dependency pinned from a
-git tag that was never published to Packagist — the build resolves pins from git tags, and
-nothing else in the pipeline checks they are installable. Quote `resolved.composer_output`
-in the report and treat it as a release blocker.
+Each version is resolved under the stability its own version string implies, so a prerelease
+preview (`4.1.0-rc1`) is not rejected for containing prereleases, and at the lowest PHP its
+own require set allows — reported back as `resolved.minimum_stability` and
+`resolved.platform_php`. That second point matters when reading versions out of the report:
+at PHP 8.3 the symfony packages resolve to 7.4.x, where an unconstrained solver would pick
+8.x that no supported install can use. State the PHP the tree was resolved at when you quote
+transitive versions.
+
+Each tree uses its own version's minimum PHP, so check `platform_php` against
+`platform_php_previous`. When they differ the release raised the PHP floor, and some of the
+resolved diff follows from that rather than from any dependency decision — say which when
+that happens, rather than attributing it to the release.
+
+Three different things can go wrong, and only one of them is a release blocker. Check which:
+
+| Key | Meaning | What to do |
+|-----|---------|------------|
+| `resolved.error` with `is_release_blocker: true` | The **new** version cannot be resolved, so it cannot be installed | Stop and report this first. Quote `resolved.composer_output` and treat it as a release blocker |
+| `resolved.previous_resolution_failed` | The already-published **previous** version no longer resolves | **Not** a blocker for this release. The resolved diff is unavailable, but `resolved.new_packages` still holds the new tree — report it, and note the previous version's breakage separately |
+| `resolved.environment_error` | composer is missing or older than 2.3 | An environment problem, not a release finding. Fix the environment and rerun before reporting on the dependency surface |
+
+The blocker case usually means a dependency was pinned from a git tag that was never
+published to Packagist — the build resolves pins from git tags, and nothing else in the
+pipeline checks they are installable.
 
 The script outputs a JSON report to stdout containing:
 - The full `require` section for all three metapackages (product-community-edition, magento2-base, project-community-edition) for both versions
@@ -148,9 +167,14 @@ List `added` with versions, and call out `added_transitive_only` separately — 
 packages nobody chose directly, which arrived behind a newly bundled one. They are the most
 commonly missed part of a release and often the most interesting: a new AI, auth or HTTP
 stack entering the default install is a supply-chain change worth naming even though no
-metapackage mentions it.
+metapackage mentions it. "Directly required" is judged against all three metapackages, so a
+third-party package added to `magento2-base` counts as deliberate rather than incidental.
 
-Also report `removed`, and `changed` where a shared transitive dependency moved version.
+Also report `removed`, and `changed` where a dependency moved version for a reason of its
+own. Packages that simply moved from the previous release version to the new one are counted
+in `changed_release_bumps` instead of listed, because in a typical release they are the large
+majority of the changed set and carry no information — give the count and move on. The
+entries left in `changed` are the ones worth a line each.
 
 #### Per-repo changelog
 
