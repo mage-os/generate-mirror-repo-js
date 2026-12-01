@@ -89,6 +89,18 @@ async function transformMagentoCommunityEditionProduct(composerConfig, instructi
   for (const k of ['autoload', 'autoload-dev', 'config', 'conflict', 'minimum-stability', 'replace', 'require-dev', 'suggest']) {
     delete composerConfig[k];
   }
+
+  // A new release replaces the upstream product (magento/product-community-edition)
+  // at the version in the upstream version map, and the magento/* alias is generated
+  // from that. A history rebuild has no such map, so it keeps the replace the history
+  // file recorded, ahead of extra as in the released composer.json. Without it the
+  // rebuilt package would drop the replace and, with it, the alias.
+  if (release.dependencyVersions['*'] === undefined && additionalConfig.replace) {
+    const extra = composerConfig.extra;
+    delete composerConfig.extra;
+    composerConfig.replace = additionalConfig.replace;
+    if (extra !== undefined) composerConfig.extra = extra;
+  }
   setDependencyVersions(instruction, release, composerConfig);
 
   return composerConfig;

@@ -598,6 +598,64 @@ describe('magento-community-edition', () => {
       });
     });
 
+    describe('Upstream replace on history rebuilds', () => {
+      test('should keep the replace recorded in the history file, ahead of extra', async () => {
+        getAdditionalConfiguration.mockResolvedValue({
+          require: { 'mage-os/module-extra': '1.0.0' },
+          replace: { 'magento/product-community-edition': '2.4.9' },
+          extra: { magento_version: '2.4.9' }
+        });
+
+        const { composerConfig, instruction, metapackage, release } = createProductMockInputs({
+          release: { version: undefined, ref: '4.0.0', dependencyVersions: {} }
+        });
+
+        const result = await transformMagentoCommunityEditionProduct(
+          composerConfig, instruction, metapackage, release
+        );
+
+        // The root composer.json's module replace list is not carried over
+        expect(result.replace).toEqual({ 'magento/product-community-edition': '2.4.9' });
+        expect(result.extra).toEqual({ magento_version: '2.4.9' });
+        const keys = Object.keys(result);
+        expect(keys.indexOf('replace')).toBeLessThan(keys.indexOf('extra'));
+      });
+
+      test('should not add a replace when the history file has none', async () => {
+        getAdditionalConfiguration.mockResolvedValue({
+          require: { 'mage-os/module-extra': '1.0.0' },
+          extra: { magento_version: '2.4.8' }
+        });
+
+        const { composerConfig, instruction, metapackage, release } = createProductMockInputs({
+          release: { version: undefined, ref: '3.6.0', dependencyVersions: {} }
+        });
+
+        const result = await transformMagentoCommunityEditionProduct(
+          composerConfig, instruction, metapackage, release
+        );
+
+        expect(result).not.toHaveProperty('replace');
+      });
+
+      test('should leave the replace of a new release to the upstream version map', async () => {
+        getAdditionalConfiguration.mockResolvedValue({
+          require: { 'mage-os/module-extra': '1.0.0' },
+          replace: { 'magento/product-community-edition': '2.4.9' }
+        });
+
+        const { composerConfig, instruction, metapackage, release } = createProductMockInputs({
+          release: { version: '4.0.1', ref: '4.0.1', dependencyVersions: { '*': '4.0.1' } }
+        });
+
+        const result = await transformMagentoCommunityEditionProduct(
+          composerConfig, instruction, metapackage, release
+        );
+
+        expect(result).not.toHaveProperty('replace');
+      });
+    });
+
     describe('Error Cases', () => {
       test('should handle getAdditionalConfiguration rejection gracefully', async () => {
         const error = new Error('Configuration fetch failed');
