@@ -39,6 +39,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_e2e:
+        description: 'Skip the advisory storefront and admin browser checks'
+        required: false
+        default: false
+        type: boolean
 
 # One release build per target repo at a time; never auto-cancel a release
 # mid-deploy or mid-tag-push
@@ -72,7 +77,7 @@ jobs:
     outputs:
       matrix: ${{ steps.supported-version.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v6
       - uses: mage-os/github-actions/supported-version@main
         with:
           project: 'mage-os'
@@ -89,7 +94,7 @@ jobs:
       test_command: ../../../vendor/bin/phpunit ../../../vendor/mage-os/demo-package/Test/Integration
       fail-fast: false
       magento_repository: ${{ inputs.repo }}
-      composer_cache_key: ${{ inputs.composer_cache_key || 'v1' }}
+      composer_cache_key: 'v1'
   e2e-check:
     name: "storefront & admin check"
     # Installs the version just deployed, which the installation check above
@@ -98,7 +103,7 @@ jobs:
     # waits for the result but publishes either way, so a suite that is still
     # settling cannot hold up a release. Make it a gate by putting
     # e2e-check back in the success() set below.
-    if: ${{ inputs.mageos_release != '' }}
+    if: ${{ inputs.mageos_release != '' && !inputs.skip_e2e }}
     needs: [ deploy ]
     # The suite is fetched from a public repository and nothing here writes,
     # so the token the called workflow runs with needs no more than this.
