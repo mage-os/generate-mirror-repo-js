@@ -169,7 +169,9 @@ async function verify() {
     ...ledger.packagesJsonProblems(JSON.parse(fs.readFileSync(path.join(satisOutputDir, 'packages.json'), 'utf8')), repoUrl),
     ...ledger.gateFailures(results),
   ];
-  if (mode === 'gate' && failures.length > 0) {
+  // Metadata composer must not read, such as a source to fall back to, also fails a report
+  const invalidMetadata = results.some(({entry}) => entry && entry.metadataProblems);
+  if (failures.length > 0 && (mode === 'gate' || invalidMetadata)) {
     return fail(failures);
   }
   if (options.update) {
