@@ -284,6 +284,12 @@ class HistoryFileBuilder
 
         $result = ['require' => $addons];
 
+        // Historic builds cannot recreate the replace a new release gets from its upstream
+        // version map. Kept from 4.1.0 on; earlier history files predate it and must not change.
+        if ($this->vendor === 'mage-os' && !empty($pkg['replace']) && version_compare($pkg['version'], '4.1.0', '>=')) {
+            $result['replace'] = $pkg['replace'];
+        }
+
         $magentoVersion = $pkg['extra']['magento_version'] ?? '';
         if ($this->vendor === 'mage-os' && $magentoVersion !== '') {
             $result['extra'] = ['magento_version' => $magentoVersion];
