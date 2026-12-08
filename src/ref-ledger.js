@@ -68,13 +68,19 @@ const {parse: parseRefs, format: formatRefs, read: readRefs, write: writeRefs} =
   label: 'Ref ledger',
 });
 
+function isEmptySetting(value) {
+  return (Array.isArray(value) && value.length === 0)
+    || (typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype
+      && Object.keys(value).length === 0);
+}
+
 /**
  * Hash of everything in a build instruction that decides which packages its tags produce, functions by
  * their source. The ref is left out: it is the branch a new release is built from, not used for tags.
  */
 function instructionFingerprint(instruction, composerRepoUrl) {
   const {ref, ...config} = instruction;
-  const json = JSON.stringify({composerRepoUrl, config}, (key, value) => {
+  const json = JSON.stringify({composerRepoUrl, config}, function (key, value) {
     if (typeof value === 'function') {
       return value.toString();
     }
@@ -82,13 +88,14 @@ function instructionFingerprint(instruction, composerRepoUrl) {
       return undefined;
     }
     if (key === 'excludes' && Array.isArray(value)) {
-      return value.filter(exclude => !IMPLIED_EXCLUDES.includes(exclude));
+      value = value.filter(exclude => !IMPLIED_EXCLUDES.includes(exclude));
     }
     // The build config refers to files of this repository by absolute path, which depends on the checkout
     if (typeof value === 'string' && path.isAbsolute(value) && path.resolve(value).startsWith(ROOT + path.sep)) {
       return path.relative(ROOT, value);
     }
-    return value;
+    // An empty setting changes no package, so adding a new one leaves every recorded fingerprint valid
+    return !Array.isArray(this) && isEmptySetting(value) ? undefined : value;
   });
   return crypto.createHash('sha256').update(json).digest('hex');
 }
