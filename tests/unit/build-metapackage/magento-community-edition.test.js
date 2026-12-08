@@ -494,6 +494,34 @@ describe('magento-community-edition', () => {
         expect(result).not.toHaveProperty('suggest');
       });
 
+      test('should keep the history file replace, placed before extra', async () => {
+        getAdditionalConfiguration.mockResolvedValue({
+          require: { 'mage-os/module-extra': '1.0.0' },
+          replace: { 'magento/product-community-edition': '2.4.9' },
+          extra: { magento_version: '2.4.9' }
+        });
+        const { composerConfig, instruction, metapackage, release } = createProductMockInputs();
+
+        const result = await transformMagentoCommunityEditionProduct(
+          composerConfig, instruction, metapackage, release
+        );
+
+        expect(result.replace).toEqual({ 'magento/product-community-edition': '2.4.9' });
+        expect(Object.keys(result).slice(-2)).toEqual(['replace', 'extra']);
+      });
+
+      test('should not add replace when the history file has none', async () => {
+        getAdditionalConfiguration.mockResolvedValue({ extra: { magento_version: '2.4.9' } });
+        const { composerConfig, instruction, metapackage, release } = createProductMockInputs();
+
+        const result = await transformMagentoCommunityEditionProduct(
+          composerConfig, instruction, metapackage, release
+        );
+
+        expect(result).not.toHaveProperty('replace');
+        expect(Object.keys(result).at(-1)).toBe('extra');
+      });
+
       test('should merge requirements in correct order (composerConfig.require, vendorReplacements, additionalConfig.require, magento2-base)', async () => {
         const additionalConfig = {
           require: {
