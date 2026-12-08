@@ -74,8 +74,18 @@ describe('ref-ledger', () => {
       ['a transform', {transform: {'magento/product-community-edition': [composer => ({...composer})]}}],
       ['an extra ref', {extraRefToRelease: [{ref: sha('d'), release: '2.4.0-p9'}]}],
       ['the fixed versions', {fixVersions: {'2.4.7': {'magento/module-a': '1.0.0'}}}],
+      ['a required history', {requireHistory: ['product-community-edition']}],
     ])('changes with %s', (_, overrides) => {
       expect(sut.instructionFingerprint(instruction(overrides), URL)).not.toBe(sut.instructionFingerprint(instruction(), URL));
+    });
+
+    it('does not change when a setting is added empty', () => {
+      const before = sut.instructionFingerprint(instruction(), URL);
+      const subject = instruction();
+      subject.newList = [];
+      subject.newMap = {};
+
+      expect(sut.instructionFingerprint(subject, URL)).toBe(before);
     });
 
     it('is the same in every checkout of this repository', () => {
