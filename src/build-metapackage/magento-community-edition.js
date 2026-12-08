@@ -89,6 +89,14 @@ async function transformMagentoCommunityEditionProduct(composerConfig, instructi
   for (const k of ['autoload', 'autoload-dev', 'config', 'conflict', 'minimum-stability', 'replace', 'require-dev', 'suggest']) {
     delete composerConfig[k];
   }
+
+  // A history file from 4.1.0 on keeps the replace the release shipped with. It goes
+  // before extra, where a new release puts it, so the archive stays byte-identical.
+  if (additionalConfig.replace) {
+    const {extra, ...rest} = composerConfig;
+    composerConfig = Object.assign(rest, {replace: additionalConfig.replace}, extra && {extra});
+  }
+
   setDependencyVersions(instruction, release, composerConfig);
 
   return composerConfig;
