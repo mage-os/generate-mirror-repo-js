@@ -396,7 +396,7 @@ describe('package-ledger', () => {
       const restamped = rows.map(r => entryFor(r, {publishedTime: '2026-11-11T11:55:00+00:00'}));
       const results = sut.classify(rows, restamped, {now: NOW});
       expect(sut.gateFailures(results)).toEqual([
-        '2 version(s) with a published-time or shasum problem',
+        '2 version(s) with a metadata, published-time or shasum problem',
       ]);
     });
 
@@ -594,7 +594,10 @@ describe('package-ledger', () => {
       writeJson('p2/acme/alpha.json', {packages: {'acme/alpha': [
         {...metadata('acme/alpha', '1.0.0', 'a'), dist: {url: 'https://elsewhere.example.com/packages/acme/alpha-1.0.0.zip'}},
       ]}});
-      expect(() => sut.readSatisOutput(dir, REPO_URL)).toThrow(/is not below/);
+      expect(sut.readSatisOutput(dir, REPO_URL)).toEqual([expect.objectContaining({
+        path: '',
+        metadataProblems: expect.arrayContaining([`dist url "https://elsewhere.example.com/packages/acme/alpha-1.0.0.zip" is not below ${REPO_URL}packages/`]),
+      })]);
     });
 
     it('rejects minified metadata and packages without metadata', () => {
@@ -655,6 +658,24 @@ describe('package-ledger', () => {
       const results = await sut.verifyBuild(rows, {satisOutputDir: dir, packagesDir: path.join(dir, 'packages'), repoUrl: REPO_URL});
 
       expect(sut.summarize(results).problems).toBe(2);
+    });
+
+    it('lists every version with invalid metadata and does not read archives outside the repository', async () => {
+      const time = '2024-05-01T10:00:00+00:00';
+      writeBuild({'acme/alpha': [{version: '1.0.0', content: 'alpha 1.0.0', time}, {version: '1.1.0', content: 'alpha 1.1.0', time}]});
+      writeJson('p2/acme/alpha.json', {packages: {'acme/alpha': [
+        metadata('acme/alpha', '1.0.0', 'alpha 1.0.0', time, {source: {type: 'git', url: 'https://evil.example.com/alpha.git', reference: 'main'}}),
+        {...metadata('acme/alpha', '1.1.0', 'alpha 1.1.0', time), dist: {type: 'zip', url: '../../outside.zip', shasum: sha1('alpha 1.1.0')}},
+      ]}});
+      const rows = [ledgerRow('acme/alpha', '1.0.0', 'alpha 1.0.0', time), ledgerRow('acme/alpha', '1.1.0', 'alpha 1.1.0', time)];
+
+      const results = await sut.verifyBuild(rows, {satisOutputDir: dir, packagesDir: path.join(dir, 'packages'), repoUrl: REPO_URL});
+
+      expect(results.map(({entry, problems}) => [entry.version, problems])).toEqual([
+        ['1.0.0', ['unexpected source']],
+        ['1.1.0', [`dist url "../../outside.zip" is not below ${REPO_URL}packages/`]],
+      ]);
+      expect(sut.gateFailures(results)).toContain('2 version(s) with a metadata, published-time or shasum problem');
     });
 
     describe('alias repoint', () => {
@@ -868,6 +889,12 @@ describe('package-ledger', () => {
       expect(() => sut.bootstrapRows([entry], new Map(), {now: NOW})).toThrow(/No usable published-time/);
     });
 
+    it('refuses versions with invalid metadata, naming all of them', () => {
+      const invalid = [{...entry, metadataProblems: ['unexpected source']}, {...entry, version: '1.1.0', metadataProblems: ['no dist']}];
+      expect(() => sut.bootstrapRows(invalid, new Map(), {defaultTime: DEFAULT, now: NOW}))
+        .toThrow(`acme/alpha 1.0.0: unexpected source\nacme/alpha 1.1.0: no dist`);
+    });
+
     it('rejects a default time in the future', () => {
       expect(() => sut.bootstrapRows([entry], new Map(), {defaultTime: '2027-01-01T00:00:00+00:00', now: NOW})).toThrow(/future/);
     });
@@ -918,7 +945,7 @@ describe('package-ledger', () => {
 
     it('fails on a changed require', () => {
       expect(failuresOf([metadataOf(ledgerRows[0], {require: {'acme/evil': '*'}}), metadataOf(ledgerRows[1])]))
-        .toEqual(['1 version(s) with a published-time or shasum problem']);
+        .toEqual(['1 version(s) with a metadata, published-time or shasum problem']);
     });
 
     it('fails on a stale copy without a ledger version', () => {
@@ -935,7 +962,7 @@ describe('package-ledger', () => {
       expect(failuresOf([metadataOf(ledgerRows[0], {dist: {type: 'zip', url: `${REPO_URL}packages/${ledgerRows[0].path}`, shasum: sha1('x')}}), metadataOf(ledgerRows[1])]))
         .toEqual(['1 already published version(s) modified']);
       expect(failuresOf([metadataOf(ledgerRows[0], {'published-time': '2025-01-01T00:00:00+00:00'}), metadataOf(ledgerRows[1])]))
-        .toEqual(['1 version(s) with a published-time or shasum problem']);
+        .toEqual(['1 version(s) with a metadata, published-time or shasum problem']);
     });
 
     it('fails on metadata satis generated without published-time', () => {
@@ -943,7 +970,7 @@ describe('package-ledger', () => {
         const {'published-time': _, ...version} = metadataOf(r);
         return version;
       });
-      expect(failuresOf(withoutTime)).toEqual(['2 version(s) with a published-time or shasum problem']);
+      expect(failuresOf(withoutTime)).toEqual(['2 version(s) with a metadata, published-time or shasum problem']);
     });
 
     it('fetches packages.json and its include files past any cache', async () => {
@@ -997,10 +1024,21 @@ describe('package-ledger', () => {
       ['dist mirrors', {dist: {type: 'zip', url: `${REPO_URL}packages/${ledgerRows[0].path}`, shasum: ledgerRows[0].sha1, mirrors: [{url: 'https://evil.example.com/%package%', preferred: true}]}}, /unexpected dist mirrors$/],
       ['a dist type other than zip', {dist: {type: 'tar', url: `${REPO_URL}packages/${ledgerRows[0].path}`, shasum: ledgerRows[0].sha1}}, /dist type "tar" is not zip$/],
     ])('rejects a version with %s', (_, extra, message) => {
-      expect(sut.baseMetadataFailures(ledgerRows, filesOf([metadataOf(ledgerRows[0], extra), metadataOf(ledgerRows[1])]), REPO_URL)).toEqual({
-        results: null,
-        failures: [expect.stringMatching(message)],
-      });
+      const {results, failures} = sut.baseMetadataFailures(ledgerRows, filesOf([metadataOf(ledgerRows[0], extra), metadataOf(ledgerRows[1])]), REPO_URL);
+      expect(failures).toContain('1 version(s) with a metadata, published-time or shasum problem');
+      expect(results[0].problems).toContainEqual(expect.stringMatching(message));
+    });
+
+    it('lists every invalid version instead of stopping at the first', () => {
+      const {results, failures} = sut.baseMetadataFailures(ledgerRows, filesOf([
+        metadataOf(ledgerRows[0], {source: {type: 'git', url: 'https://evil.example.com/alpha.git', reference: 'main'}}),
+        metadataOf(ledgerRows[1], {dist: {type: 'zip', url: `../build/packages/${ledgerRows[1].path}`, shasum: ledgerRows[1].sha1}}),
+      ]), REPO_URL);
+      expect(failures).toContain('2 version(s) with a metadata, published-time or shasum problem');
+      expect(results.flatMap(({entry, problems}) => problems.map(problem => `${entry.version}: ${problem}`))).toEqual(expect.arrayContaining([
+        '1.0.0: unexpected source',
+        `1.1.0: dist url "../build/packages/${ledgerRows[1].path}" is not below ${REPO_URL}packages/`,
+      ]));
     });
 
     it('fails on a packages.json satis did not write', () => {
@@ -1011,10 +1049,9 @@ describe('package-ledger', () => {
 
     it('rejects a version without dist, which is what a seed satis did not replace looks like', () => {
       const files = filesOf([{name: 'acme/alpha', version: '1.0.0', version_normalized: '1.0.0.0', 'published-time': TIME}]);
-      expect(sut.baseMetadataFailures(ledgerRows, files, REPO_URL)).toEqual({
-        results: null,
-        failures: [expect.stringMatching(/no dist/)],
-      });
+      const {results, failures} = sut.baseMetadataFailures(ledgerRows, files, REPO_URL);
+      expect(failures).toContain('1 version(s) with a metadata, published-time or shasum problem');
+      expect(results[0].problems).toContainEqual(expect.stringMatching(/no dist/));
     });
   });
 

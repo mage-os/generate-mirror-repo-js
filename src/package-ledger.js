@@ -197,32 +197,34 @@ function metadataEntries(data, packageName, repoUrl) {
   const versions = (data.packages || {})[packageName] || [];
   const prefix = trailingSlash(repoUrl) + 'packages/';
   return (Array.isArray(versions) ? versions : Object.values(versions)).map(version => {
+    const dist = version.dist || {};
+    const url = dist.url || '';
+    const metadataProblems = [];
     if (!version.dist) {
-      throw new Error(`${packageName} ${version.version}: no dist, the metadata is a seed satis did not replace`);
-    }
-    const url = version.dist.url || '';
-    if (!url.startsWith(prefix)) {
-      throw new Error(`${packageName} ${version.version}: dist url "${url}" is not below ${prefix}`);
+      metadataProblems.push('no dist, the metadata is a seed satis did not replace');
+    } else if (!url.startsWith(prefix)) {
+      metadataProblems.push(`dist url "${url}" is not below ${prefix}`);
     }
     const unexpected = [
       ...Object.keys(version).filter(field => !VERSION_FIELDS.includes(field)),
-      ...Object.keys(version.dist).filter(field => !DIST_FIELDS.includes(field)).map(field => `dist ${field}`),
+      ...Object.keys(dist).filter(field => !DIST_FIELDS.includes(field)).map(field => `dist ${field}`),
     ];
     if (unexpected.length > 0) {
-      throw new Error(`${packageName} ${version.version}: unexpected ${unexpected.join(', ')}`);
+      metadataProblems.push(`unexpected ${unexpected.join(', ')}`);
     }
-    if (version.dist.type !== 'zip') {
-      throw new Error(`${packageName} ${version.version}: dist type "${version.dist.type}" is not zip`);
+    if (version.dist && dist.type !== 'zip') {
+      metadataProblems.push(`dist type "${dist.type}" is not zip`);
     }
     return {
       name: version.name,
       version: version.version,
       version_normalized: version.version_normalized,
-      path: url.slice(prefix.length),
-      shasum: version.dist.shasum || '',
+      path: url.startsWith(prefix) ? url.slice(prefix.length) : '',
+      shasum: dist.shasum || '',
       publishedTime: version['published-time'] || '',
       metadataSha256: metadataSha256(version),
       ...(version.replace ? {replace: version.replace} : {}),
+      ...(metadataProblems.length > 0 ? {metadataProblems} : {}),
     };
   });
 }
@@ -329,6 +331,9 @@ async function mapConcurrent(items, limit, fn) {
 
 async function hashBuiltEntries(entries, packagesDir, incremental) {
   return mapConcurrent(entries, 8, async entry => {
+    if (entry.metadataProblems) {
+      return {...entry, sha1: entry.shasum, sha256: ''};
+    }
     const file = path.join(packagesDir, entry.path);
     if (incremental && !fs.existsSync(file)) {
       return {...entry, sha1: entry.shasum, sha256: '', fromMetadata: true};
@@ -373,7 +378,7 @@ async function verifyBuild(rows, {satisOutputDir, packagesDir, repoUrl, expectDi
   }
   const aliasTargets = new Map();
   for (const {status, entry} of results) {
-    if (status === STATUS.MODIFIED && !entry.fromMetadata) {
+    if (status === STATUS.MODIFIED && !entry.fromMetadata && !entry.metadataProblems) {
       const alias = await readAliasTarget(path.join(packagesDir, entry.path));
       alias && aliasTargets.set(rowKey(entry), alias);
     }
@@ -532,7 +537,7 @@ function classify(rows, entries, {expectDiff = [], aliasTargets = new Map(), rep
 
   const results = entries.map(entry => {
     const row = ledger.get(rowKey(entry)) || null;
-    const problems = [];
+    const problems = [...(entry.metadataProblems || [])];
 
     if (entry.shasum !== undefined && entry.shasum !== entry.sha1) {
       problems.push(`metadata shasum ${entry.shasum} does not match the archive (${entry.sha1})`);
@@ -582,7 +587,7 @@ function gateFailures(results) {
   const problems = results.filter(result => result.problems.length > 0).length;
 
   if (problems > 0) {
-    failures.push(`${problems} version(s) with a published-time or shasum problem`);
+    failures.push(`${problems} version(s) with a metadata, published-time or shasum problem`);
   }
   if (count(STATUS.MODIFIED) > 0) {
     failures.push(`${count(STATUS.MODIFIED)} already published version(s) modified`);
@@ -758,6 +763,11 @@ function bootstrapRows(entries, times, {defaultTime = null, now = new Date()} = 
   const isUsable = time => !Number.isNaN(Date.parse(time)) && Date.parse(time) <= now.getTime();
   if (defaultTime && !isUsable(defaultTime)) {
     throw new Error(`The default published-time "${defaultTime}" is no date or in the future`);
+  }
+  const invalid = entries.filter(entry => entry.metadataProblems)
+    .flatMap(entry => entry.metadataProblems.map(problem => `${entry.name} ${entry.version}: ${problem}`));
+  if (invalid.length > 0) {
+    throw new Error(invalid.join("\n"));
   }
   return entries.map(entry => {
     const known = times.get(`${entry.name} ${entry.version}`);

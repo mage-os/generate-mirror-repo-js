@@ -77,6 +77,34 @@ describe('bin/package-ledger.js', () => {
       expect(result.status).toBe(status);
       expect(fs.readFileSync(ledgerFile, 'utf8')).toBe(before);
     });
+
+    it.each(['gate', 'report'])('lists invalid metadata and exits 1 in %s mode', mode => {
+      const name = 'mage-os/product-community-edition';
+      const file = path.join(dir, 'build', 'p2', `${name}.json`);
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      data.packages[name][0].source = {type: 'git', url: 'https://evil.example.com/pce.git', reference: 'main'};
+      data.packages[name].push({...data.packages[name][0], version: '2.0.1', version_normalized: '2.0.1.0', source: undefined,
+        dist: {type: 'zip', url: '../build/packages/pce-2.0.1.zip', shasum: sha1('x')}});
+      fs.writeFileSync(file, JSON.stringify(data));
+
+      const result = run('verify', '--satisOutputDir=build', `--repoUrl=${REPO_URL}`, `--mode=${mode}`, '--expectDiff=*/product-community-edition-*');
+      expect(result.status).toBe(1);
+      expect(result.stdout).toMatch(/2\.0\.0 +unexpected source/);
+      expect(result.stdout).toContain('dist url "../build/packages/pce-2.0.1.zip" is not below');
+      expect(result.stdout).toContain('FAILED: 2 version(s) with a metadata, published-time or shasum problem');
+    });
+
+    it('does not read an archive for an invalid version with --allowAliasRepoint', () => {
+      const name = 'mage-os/product-community-edition';
+      const file = path.join(dir, 'build', 'p2', `${name}.json`);
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      data.packages[name][0].dist.url = '../build/packages/pce-2.0.0.zip';
+      fs.writeFileSync(file, JSON.stringify(data));
+
+      const result = run('verify', '--satisOutputDir=build', `--repoUrl=${REPO_URL}`, '--allowAliasRepoint');
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('is not below');
+    });
   });
 
   describe('verify --update with --pendingRefs', () => {
