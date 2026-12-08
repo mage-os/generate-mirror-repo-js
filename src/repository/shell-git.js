@@ -148,6 +148,18 @@ async function currentCommit(dir) {
   return memoizeWorkingCopyStat(dir, 'commit', cmd)
 }
 
+function isMissingRef(error) {
+  return String(error).includes('did not match any file(s) known to git');
+}
+
+async function assertCleanWorkingTree(dir, ref) {
+  // --ignored: packaging lists files with find, so an ignored leftover would ship too.
+  const status = (await exec(`git status --porcelain --ignored`, {cwd: dir})).trim();
+  if (status !== '') {
+    throw new Error(`Working tree in ${dir} is not clean after checking out ${ref}:\n${status}`);
+  }
+}
+
 async function initRepo(url, ref) {
   const dir = fullRepoPath(url);
 
@@ -164,6 +176,7 @@ async function initRepo(url, ref) {
       try {
         await exec(`git checkout --force --quiet ${ref}`, {cwd: dir});
       } catch (exception) {
+        if (! isMissingRef(exception)) throw exception;
         // In case the shallow clone doesn't include the ref, try fetching it.
         // A branch arrives this way, but a tag only lands in FETCH_HEAD: no
         // refs/tags entry is written, so the checkout below fails exactly as
@@ -173,10 +186,12 @@ async function initRepo(url, ref) {
         try {
           await exec(`git checkout --force --quiet ${ref}`, {cwd: dir});
         } catch (notABranch) {
+          if (! isMissingRef(notABranch)) throw notABranch;
           await exec(`git fetch --quiet --depth=1 ${url} tag ${ref}`, {cwd: dir});
           await exec(`git checkout --force --quiet ${ref}`, {cwd: dir});
         }
       }
+      await assertCleanWorkingTree(dir, ref);
     }
   }
 
@@ -271,11 +286,13 @@ async function createBranch(url, branch, ref) {
     if ((await exec(`git branch -l ${branch}`, {cwd: dir})).includes(branch)) {
       //console.log(`checking out branch "${branch}" (branch already existed)`)
       await exec(`git checkout --force --quiet ${branch}`, {cwd: dir})
+      await assertCleanWorkingTree(dir, branch);
       return dir;
     }
 
     //console.log(`checking out branch "${branch}" (creating new branch)`)
     await exec(`git checkout --force --quiet -b ${branch} ${ref}`, {cwd: dir})
+    await assertCleanWorkingTree(dir, branch);
   }
 
   return dir;
