@@ -625,7 +625,7 @@ describe('shell-git', () => {
           } else if (cmd.includes('git checkout')) {
             checkoutAttempts++;
             if (checkoutAttempts === 1) {
-              callback(new Error('pathspec did not match'), '', '');
+              callback(new Error("error: pathspec 'missing-tag' did not match any file(s) known to git"), '', '');
             } else {
               callback(null, '', '');
             }
@@ -669,7 +669,7 @@ describe('shell-git', () => {
           } else if (cmd.includes('git log -1')) {
             callback(null, 'abc123\n', '');
           } else if (cmd.includes('git checkout')) {
-            callback(new Error('Checkout failed'), '', '');
+            callback(new Error("Checkout failed: pathspec 'bad-ref' did not match any file(s) known to git"), '', '');
           } else if (cmd.includes('git fetch')) {
             callback(null, '', '');
           } else {
@@ -679,6 +679,92 @@ describe('shell-git', () => {
 
         await expect(sut.testing.initRepo('https://github.com/mage-os/test-repo.git', 'bad-ref'))
           .rejects.toMatch(/Checkout failed/);
+      });
+
+      it('should rethrow checkout failures other than a missing ref without fetching', async () => {
+        fs.existsSync.mockReturnValue(true);
+        childProcess.exec.mockImplementation((cmd, options, callback) => {
+          if (cmd.includes('git describe')) {
+            callback(null, 'v1.0.0\n', '');
+          } else if (cmd.includes('git branch --show-current')) {
+            callback(null, 'main\n', '');
+          } else if (cmd.includes('git log -1')) {
+            callback(null, 'abc123\n', '');
+          } else if (cmd.includes('git checkout')) {
+            callback(new Error("fatal: Unable to create '.git/index.lock': File exists."), '', '');
+          } else {
+            callback(null, '', '');
+          }
+        });
+
+        await expect(sut.testing.initRepo('https://github.com/mage-os/test-repo.git', 'v2.0.0'))
+          .rejects.toMatch(/index\.lock/);
+        expect(childProcess.exec).not.toHaveBeenCalledWith(
+          expect.stringContaining('git fetch'), expect.anything(), expect.any(Function)
+        );
+      });
+
+      it('should rethrow a non-missing-ref failure of the retried checkout without fetching the tag', async () => {
+        fs.existsSync.mockReturnValue(true);
+        let checkoutAttempts = 0;
+        childProcess.exec.mockImplementation((cmd, options, callback) => {
+          if (cmd.includes('git describe')) {
+            callback(null, 'v1.0.0\n', '');
+          } else if (cmd.includes('git branch --show-current')) {
+            callback(null, 'main\n', '');
+          } else if (cmd.includes('git log -1')) {
+            callback(null, 'abc123\n', '');
+          } else if (cmd.includes('git checkout')) {
+            checkoutAttempts++;
+            callback(checkoutAttempts === 1
+              ? new Error("error: pathspec 'v2.0.0' did not match any file(s) known to git")
+              : new Error('error: Your local changes would be overwritten'), '', '');
+          } else {
+            callback(null, '', '');
+          }
+        });
+
+        await expect(sut.testing.initRepo('https://github.com/mage-os/test-repo.git', 'v2.0.0'))
+          .rejects.toMatch(/local changes would be overwritten/);
+        expect(childProcess.exec).not.toHaveBeenCalledWith(
+          expect.stringContaining(' tag v2.0.0'), expect.anything(), expect.any(Function)
+        );
+      });
+      it('should throw when the working tree is not clean after checkout', async () => {
+        fs.existsSync.mockReturnValue(true);
+        childProcess.exec.mockImplementation((cmd, options, callback) => {
+          if (cmd.includes('git describe')) {
+            callback(null, 'v1.0.0\n', '');
+          } else if (cmd.includes('git branch --show-current')) {
+            callback(null, 'main\n', '');
+          } else if (cmd.includes('git log -1')) {
+            callback(null, 'abc123\n', '');
+          } else if (cmd.includes('git status --porcelain --ignored')) {
+            callback(null, '?? stray.php\n!! vendor/\n', '');
+          } else {
+            callback(null, '', '');
+          }
+        });
+
+        await expect(sut.testing.initRepo('https://github.com/mage-os/test-repo.git', 'v2.0.0'))
+          .rejects.toThrow(/not clean after checking out v2\.0\.0:\n\?\? stray\.php\n!! vendor\//);
+      });
+
+      it('should not check the working tree when no checkout happens', async () => {
+        fs.existsSync.mockReturnValue(true);
+        childProcess.exec.mockImplementation((cmd, options, callback) => {
+          if (cmd.includes('git describe')) {
+            callback(null, 'v1.0.0\n', '');
+          } else {
+            callback(null, '', '');
+          }
+        });
+
+        await sut.testing.initRepo('https://github.com/mage-os/test-repo.git', 'v1.0.0');
+
+        expect(childProcess.exec).not.toHaveBeenCalledWith(
+          expect.stringContaining('git status'), expect.anything(), expect.any(Function)
+        );
       });
     });
   });
@@ -1446,6 +1532,26 @@ describe('shell-git', () => {
       await sut.createBranch('https://github.com/mage-os/test-repo.git', 'new-branch', 'main');
 
       expect(checkoutCommand).toContain('-b new-branch main');
+    });
+
+    it('should throw when the working tree is not clean after creating the branch', async () => {
+      fs.existsSync.mockReturnValue(true);
+      childProcess.exec.mockImplementation((cmd, options, callback) => {
+        if (cmd.includes('git describe')) {
+          callback(null, 'main\n', '');
+        } else if (cmd.includes('git branch --show-current')) {
+          callback(null, 'main\n', '');
+        } else if (cmd.includes('git branch -l')) {
+          callback(null, '\n', '');
+        } else if (cmd.includes('git status --porcelain --ignored')) {
+          callback(null, '?? leftover.json\n', '');
+        } else {
+          callback(null, '', '');
+        }
+      });
+
+      await expect(sut.createBranch('https://github.com/mage-os/test-repo.git', 'new-branch', 'main'))
+        .rejects.toThrow(/not clean after checking out new-branch/);
     });
   });
 
