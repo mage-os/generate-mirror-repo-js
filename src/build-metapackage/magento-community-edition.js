@@ -7,6 +7,32 @@ const buildState = require('../type/build-state');
 const metapackageDefinition = require('../type/metapackage-definition');
 const repositoryBuildDefinition = require('../type/repository-build-definition');
 
+// A path inside a module of the monorepo, such as app/code/Magento/Wishlist/BackwardCompatibility/Customer/
+const MODULE_PATH = /^app\/code\/[^/]+\/[^/]+(\/|$)/;
+
+/**
+ * Remove PSR-4 paths that point into a module of the monorepo.
+ *
+ * The project copies its autoload rules from the monorepo's root composer.json. A root rule can point into a
+ * module, for example to load classes that a module keeps under another module's namespace. A project installs
+ * that module in vendor/, where the module's own composer.json declares the rule, so the copied path never exists.
+ *
+ * @param {{}} autoload
+ * @returns {{}}
+ */
+function removeModulePaths(autoload) {
+  const psr4 = autoload['psr-4'];
+  if (!psr4) {
+    return autoload;
+  }
+  const isOutsideModules = path => !MODULE_PATH.test(path);
+  const rules = Object.entries(psr4)
+    .map(([prefix, paths]) => [prefix, Array.isArray(paths) ? paths.filter(isOutsideModules) : paths])
+    .filter(([, paths]) => Array.isArray(paths) ? paths.length > 0 : isOutsideModules(paths));
+
+  return {...autoload, 'psr-4': Object.fromEntries(rules)};
+}
+
 /**
  * @param {{}} composerConfig
  * @param {repositoryBuildDefinition} instruction
@@ -40,6 +66,10 @@ async function transformMagentoCommunityEditionProject(composerConfig, instructi
 
   for (const k of ['replace', 'suggest']) {
     delete composerConfig[k];
+  }
+
+  if (composerConfig.autoload) {
+    composerConfig.autoload = removeModulePaths(composerConfig.autoload);
   }
 
   setDependencyVersions(instruction, release, composerConfig);

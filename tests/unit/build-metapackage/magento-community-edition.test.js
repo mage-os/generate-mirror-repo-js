@@ -190,6 +190,69 @@ describe('magento-community-edition', () => {
         expect(result).not.toHaveProperty('suggest');
       });
 
+      test('should remove PSR-4 rules that point into a module directory', async () => {
+        const { composerConfig, instruction, metapackage, release } = createMockInputs({
+          composerConfig: {
+            version: '2.4.6',
+            require: {},
+            autoload: {
+              'psr-4': {
+                'Magento\\Framework\\': 'lib/internal/Magento/Framework/',
+                'Magento\\Setup\\': 'setup/src/Magento/Setup/',
+                'Magento\\': 'app/code/Magento/',
+                'Magento\\Customer\\': 'app/code/Magento/Wishlist/BackwardCompatibility/Customer/',
+                'MageOS\\Installer\\': 'setup/src/MageOS/Installer/'
+              },
+              'psr-0': { '': ['app/code/', 'generated/code/'] },
+              files: ['app/etc/NonComposerComponentRegistration.php']
+            }
+          }
+        });
+
+        const result = await transformMagentoCommunityEditionProject(
+          composerConfig, instruction, metapackage, release
+        );
+
+        expect(result.autoload).toEqual({
+          'psr-4': {
+            'Magento\\Framework\\': 'lib/internal/Magento/Framework/',
+            'Magento\\Setup\\': 'setup/src/Magento/Setup/',
+            'Magento\\': 'app/code/Magento/',
+            'MageOS\\Installer\\': 'setup/src/MageOS/Installer/'
+          },
+          'psr-0': { '': ['app/code/', 'generated/code/'] },
+          files: ['app/etc/NonComposerComponentRegistration.php']
+        });
+        expect(Object.keys(result.autoload)).toEqual(['psr-4', 'psr-0', 'files']);
+        expect(Object.keys(result.autoload['psr-4'])).toEqual([
+          'Magento\\Framework\\', 'Magento\\Setup\\', 'Magento\\', 'MageOS\\Installer\\'
+        ]);
+        expect(composerConfig.autoload['psr-4']).toHaveProperty(['Magento\\Customer\\']);
+      });
+
+      test('should keep the paths of a PSR-4 rule that are outside module directories', async () => {
+        const { composerConfig, instruction, metapackage, release } = createMockInputs({
+          composerConfig: {
+            version: '2.4.6',
+            require: {},
+            autoload: {
+              'psr-4': {
+                'Vendor\\Legacy\\': ['lib/internal/Vendor/Legacy/', 'app/code/Vendor/Module/Legacy/'],
+                'Vendor\\Other\\': ['app/code/Vendor/Module/Other/', 'app/code/Vendor/Module']
+              }
+            }
+          }
+        });
+
+        const result = await transformMagentoCommunityEditionProject(
+          composerConfig, instruction, metapackage, release
+        );
+
+        expect(result.autoload).toEqual({
+          'psr-4': { 'Vendor\\Legacy\\': ['lib/internal/Vendor/Legacy/'] }
+        });
+      });
+
       test('should merge additionalConfig.require with base require', async () => {
         const additionalConfig = {
           require: {
@@ -223,6 +286,7 @@ describe('magento-community-edition', () => {
         expect(result.name).toBe('mage-os/project-community-edition');
         expect(result.require).toHaveProperty('mage-os/product-community-edition');
         expect(result.description).toBe('Community-built eCommerce Platform for Growth');
+        expect(result).not.toHaveProperty('autoload');
       });
 
       test('should handle empty additionalConfig', async () => {
