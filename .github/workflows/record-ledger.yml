@@ -70,6 +70,18 @@ jobs:
           git config user.email "info@mage-os.org"
           git config user.name "Mage-OS CI"
           git commit -m "Record package ledger for $ledger deploy" -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          git pull --rebase origin "$GITHUB_REF_NAME"
-          git -c credential.helper='!f() { echo "username=x-access-token"; echo "password=$GITHUB_TOKEN"; }; f' \
-            push origin "HEAD:$GITHUB_REF_NAME"
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin "$GITHUB_REF_NAME"
+            # Rows another run recorded meanwhile are versions this run's deploy does not have
+            if ! cmp --silent "$RUNNER_TEMP/ledger/$ledger.tsv" "$ledger_file"; then
+              echo "::error::$ledger_file changed on the $GITHUB_REF_NAME branch while this run built. Start a new run"
+              exit 1
+            fi
+            if git -c credential.helper='!f() { echo "username=x-access-token"; echo "password=$GITHUB_TOKEN"; }; f' \
+              push origin "HEAD:$GITHUB_REF_NAME"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Could not push the package ledger to the $GITHUB_REF_NAME branch"
+          exit 1

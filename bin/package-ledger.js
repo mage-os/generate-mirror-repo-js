@@ -11,7 +11,7 @@ const ledger = require('../src/package-ledger');
 const refLedger = require('../src/ref-ledger');
 
 const options = parseOptions(
-  `command $ledger $satisOutputDir $packagesDir $repoUrl $baseUrl $mode $expectDiff $times $defaultTime $target $mageosRelease $publishTag $refs $pendingRefs @allowAliasRepoint @incremental @update @checkTimes @help|h`,
+  `command $ledger $satisOutputDir $packagesDir $repoUrl $baseUrl $mode $expectDiff $times $defaultTime $target $mageosRelease $publishTag $refs $pendingRefs $changedArchivesFile @allowAliasRepoint @incremental @update @checkTimes @help|h`,
   process.argv
 );
 
@@ -49,6 +49,8 @@ Options:
                        for example resource/ledger/mirror-refs.tsv
   --pendingRefs=       verify: The tags the generator processed (its --refsOut file). Only tags all of whose
                        versions are in the updated ledger are recorded
+  --changedArchivesFile=
+                       verify: Write the URLs of published archives whose content changed to this file, one per line
   --checkTimes         audit: Also check the p2 metadata composer 2 reads, including the published-time of
                        every version (one request per package)
   --target=            guard: "production" or "preview"
@@ -164,6 +166,9 @@ async function verify() {
     incremental: options.incremental,
   });
   report(results, `Package ledger ${path.basename(options.ledger)} (${mode})`);
+  if (options.changedArchivesFile) {
+    fs.writeFileSync(options.changedArchivesFile, ledger.changedArchiveUrls(results, options.repoUrl).map(url => url + '\n').join(''));
+  }
 
   const failures = [
     ...ledger.packagesJsonProblems(JSON.parse(fs.readFileSync(path.join(satisOutputDir, 'packages.json'), 'utf8')), repoUrl),

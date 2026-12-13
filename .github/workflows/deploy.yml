@@ -108,6 +108,15 @@ jobs:
           exit 1
         name: "Require the default branch to record to the package ledger"
         if: ${{ inputs.ledger != '' && inputs.enforce_ledger && github.ref_name != github.event.repository.default_branch }}
+      # A run queued behind another keeps the commit it was triggered on, and with it the ledger from before that run recorded
+      - run: |
+          git fetch --quiet origin "$GITHUB_REF_NAME"
+          if ! git diff --quiet HEAD FETCH_HEAD -- "$ledger_file"; then
+            echo "::error::$ledger_file changed on the $GITHUB_REF_NAME branch since this run was triggered. Start a new run"
+            exit 1
+          fi
+        name: "Require the package ledger the branch has now"
+        if: ${{ inputs.ledger != '' && inputs.enforce_ledger }}
       - uses: actions/setup-node@v3
         with:
           node-version: 20
@@ -115,7 +124,7 @@ jobs:
       - run: npm ci
       - run: |
           node bin/package-ledger.js guard --ledger="$ledger_file" --target=${{ inputs.enforce_ledger && 'production' || 'preview' }} \
-            --mageosRelease="${{ inputs.mageos_release }}" --publishTag=${{ inputs.publish_tag }}
+            --mageosRelease="$mageos_release" --publishTag=${{ inputs.publish_tag }}
         name: "Check the deploy inputs against the ledger"
         if: ${{ inputs.ledger != '' }}
       - run: node bin/package-ledger.js base --ledger="$ledger_file" --repoUrl="$repo" --satisOutputDir=build
@@ -171,12 +180,13 @@ jobs:
 
       - run: |
           node bin/package-ledger.js verify --ledger="${{ env.ledger_file }}" --satisOutputDir=build --repoUrl="${{ env.repo }}" \
-            ${{ env.ledger_mode_arg }} ${{ env.ledger_alias_repoint_arg }} ${{ env.incremental == 'true' && '--incremental' || '' }}
+            ${{ env.ledger_mode_arg }} ${{ env.ledger_alias_repoint_arg }} ${{ env.incremental == 'true' && '--incremental' || '' }} \
+            --changedArchivesFile="$RUNNER_TEMP/changed-archives.txt"
         name: "Verify the packages against the ledger"
         if: ${{ inputs.ledger != '' }}
       # Uploaded before the ledger is handed over, so the release tag can still be pushed from this run
       # if the deploy fails after the ledger was recorded
-      - run: cd generate-repo && tar -cf ../release-build-working-copies-${{ env.mageos_release }}.tar repositories && cd ..
+      - run: cd generate-repo && tar -cf "../release-build-working-copies-$mageos_release.tar" repositories && cd ..
         name: Tar git working copies
         if: ${{ success() && env.mageos_release != '' && env.publish_tag == 'true' }}
       - uses: actions/upload-artifact@v4
@@ -249,10 +259,16 @@ jobs:
               -H "Content-Type: application/json" \
               --data "$1"
           }
-          # Zips and include/all$<hash>.json have content-unique URLs; only same-named metadata goes stale.
+          # include/all$<hash>.json has content-unique URLs, and so do zips, except the ones verify lists as changed.
           # The root page can't be targeted by prefix without matching the whole host, and purge types can't be mixed per request.
           purge "{\"prefixes\":[\"$host/p2/\",\"$host/packages.json\"]}"
           purge "{\"files\":[\"https://$host/\",\"https://$host/index.html\"]}"
+          changed_archives="$RUNNER_TEMP/changed-archives.txt"
+          if [ -s "$changed_archives" ]; then
+            # Cloudflare takes at most 30 URLs per request
+            jq -Rn '[inputs] | range(0; length; 30) as $i | {files: .[$i:$i + 30]}' -c "$changed_archives" \
+              | while read -r batch; do purge "$batch"; done
+          fi
 
       # A preview must reproduce the ledger apart from the project packages. The run only fails here, after the deploy.
       - run: |
