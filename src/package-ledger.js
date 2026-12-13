@@ -498,6 +498,16 @@ function guardFailures(rows, {target, mageosRelease = '', publishTag = false}) {
   return failures;
 }
 
+/**
+ * URLs of archives a CDN may still hold with their previous content: a published path whose content changed.
+ */
+function changedArchiveUrls(results, repoUrl) {
+  const prefix = trailingSlash(repoUrl) + 'packages/';
+  return results
+    .filter(({row, entry}) => row && entry && row.path === entry.path && row.sha1 !== entry.sha1)
+    .map(({entry}) => prefix + entry.path);
+}
+
 function summarize(results) {
   const counts = Object.fromEntries(Object.values(STATUS).map(status => [status, 0]));
   let problems = 0;
@@ -642,6 +652,7 @@ module.exports = {
   STATUS,
   bootstrapRows,
   buildSeeds,
+  changedArchiveUrls,
   classify,
   fetchRepoEntries,
   formatLedger,

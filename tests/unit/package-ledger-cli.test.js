@@ -61,6 +61,13 @@ describe('bin/package-ledger.js', () => {
       expect(fs.readFileSync(ledgerFile, 'utf8')).toContain(sha1('published'));
     });
 
+    it('writes the URLs of changed archives to --changedArchivesFile', () => {
+      const result = run('verify', '--satisOutputDir=build', `--repoUrl=${REPO_URL}`, '--mode=report', '--changedArchivesFile=changed.txt');
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(path.join(dir, 'changed.txt'), 'utf8'))
+        .toBe(`${REPO_URL}packages/mage-os/product-community-edition-2.0.0.zip\n`);
+    });
+
     it('no longer accepts --allowChanges', () => {
       const result = run('verify', '--satisOutputDir=build', `--repoUrl=${REPO_URL}`, '--update', '--allowChanges');
       expect(result.status).not.toBe(0);

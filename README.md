@@ -159,11 +159,14 @@ The deploy workflow uses the ledger like this:
    The differences are listed in the summary of the workflow run.
 3. New versions are committed to the ledger before the packages are uploaded.
    If that commit can not be pushed, nothing is deployed.  
+   A run whose ledger is no longer the one on the branch fails, at the start or before the commit: a run that
+   was queued behind another, or a ledger change merged while it built. Start a new run.  
    The job building and uploading the packages can not push to this repository. It hands the updated ledger to the
    `record ledger` job of the same workflow run, and waits until the ledger is on the branch.
 4. The zips are uploaded first, then the metadata (`include/`, `p2/`, `packages.json`), then the Cloudflare cache is
-   purged. Both uploads compare checksums, so a second run sends no unchanged zip. Zips are never deleted from the
-   server. The `delete` input only removes stale metadata.
+   purged, including the zips whose content changed at a published URL (the repointed aliases). Both uploads
+   compare checksums, so a second run sends no unchanged zip. Zips are never deleted from the server. The `delete`
+   input only removes stale metadata.
 
 Deploys to the preview repositories use the ledger of the production repository and never change it. They always
 rebuild everything, deploy, and then fail the run if anything differs from the ledger, other than the project
@@ -185,8 +188,8 @@ Things to know when running the `Build, deploy & check Mirror` and `Build, deplo
 - If a deploy fails after the ledger was committed, do not re-run the failed run. Its build stamps the new versions
   with a new time, which conflicts with the recorded ledger. Start a new run, which uses the recorded ledger. For a
   release, first run the `push-release-tag.yml` workflow with the release and the id of the failed run, which pushes
-  the tag from that run's working copies artifact. Then leave `mageos_release` empty in the new run, as the guard
-  refuses a published release.
+  the tag from that run's working copies artifact (only a run of the release workflow dispatched on `main`). Then
+  leave `mageos_release` empty in the new run, as the guard refuses a published release.
 - The release tag is pushed once the ledger is recorded and the packages are deployed, without waiting for the
   installation check. The working copies are kept as a workflow artifact for 90 days, to push a lost tag.
 

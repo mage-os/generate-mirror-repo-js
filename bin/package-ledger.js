@@ -10,7 +10,7 @@ const parseOptions = require('parse-options');
 const ledger = require('../src/package-ledger');
 
 const options = parseOptions(
-  `command $ledger $satisOutputDir $packagesDir $repoUrl $mode $expectDiff $times $defaultTime $target $mageosRelease $publishTag @allowAliasRepoint @update @checkTimes @help|h`,
+  `command $ledger $satisOutputDir $packagesDir $repoUrl $mode $expectDiff $times $defaultTime $target $mageosRelease $publishTag $changedArchivesFile @allowAliasRepoint @update @checkTimes @help|h`,
   process.argv
 );
 
@@ -39,6 +39,8 @@ Options:
   --allowAliasRepoint  verify: Accept changed magento/* alias metapackages that require the highest mage-os/* version
                        replacing them in this build
   --update             verify: Write new and changed versions to the ledger if the gate passed
+  --changedArchivesFile=
+                       verify: Write the URLs of published archives whose content changed to this file, one per line
   --checkTimes         audit: Also check the p2 metadata composer 2 reads, including the published-time of
                        every version (one request per package)
   --target=            guard: "production" or "preview"
@@ -115,6 +117,9 @@ async function verify() {
     allowAliasRepoint: options.allowAliasRepoint,
   });
   report(results, `Package ledger ${path.basename(options.ledger)} (${mode})`);
+  if (options.changedArchivesFile) {
+    fs.writeFileSync(options.changedArchivesFile, ledger.changedArchiveUrls(results, options.repoUrl).map(url => url + '\n').join(''));
+  }
 
   const failures = ledger.gateFailures(results);
   if (mode === 'gate' && failures.length > 0) {
