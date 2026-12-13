@@ -456,6 +456,29 @@ describe('package-ledger', () => {
     });
   });
 
+  describe('changedArchiveUrls', () => {
+    it('lists the archives served at a published URL with new content', () => {
+      const alias = row({name: 'magento/module-a', version: '100.0.1'});
+      const project = row({name: 'acme/project-community-edition'});
+      const moved = row({version: '1.1.0'});
+      const results = sut.classify(
+        [row(), alias, project, moved],
+        [
+          entryFor(row()),
+          entryFor(alias, {sha1: sha1('changed'), shasum: sha1('changed')}),
+          entryFor(project, {sha1: sha1('preview'), shasum: sha1('preview')}),
+          entryFor(moved, {path: 'acme/alpha-1.1.0-moved.zip', sha1: sha1('moved'), shasum: sha1('moved')}),
+          newEntry({version: '2.0.0'}),
+        ],
+        {expectDiff: ['*/project-community-edition-*'], now: NOW}
+      );
+      expect(sut.changedArchiveUrls(results, 'https://repo.example.com')).toEqual([
+        `${REPO_URL}packages/magento/module-a-100.0.1.zip`,
+        `${REPO_URL}packages/acme/project-community-edition-1.0.0.zip`,
+      ]);
+    });
+  });
+
   describe('guardFailures', () => {
     const rows = [row({name: 'mage-os/product-community-edition', version: '2.0.0'})];
 
