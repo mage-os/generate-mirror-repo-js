@@ -59,6 +59,7 @@ async function transformMageOSMinimalProduct(composerConfig, instruction, metapa
     'phpseclib/phpseclib',
     'psr/log',
     'ramsey/uuid',
+    'spomky-labs/aes-key-wrap',
     'symfony/console',
     'symfony/intl',
     'symfony/mailer',

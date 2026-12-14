@@ -62,6 +62,7 @@ const THIRD_PARTY_PACKAGES = [
   'phpseclib/phpseclib',
   'psr/log',
   'ramsey/uuid',
+  'spomky-labs/aes-key-wrap',
   'tedivm/jshrink',
   'tubalmartin/cssmin',
   'wikimedia/less.php',
