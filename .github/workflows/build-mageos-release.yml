@@ -81,7 +81,7 @@ jobs:
   integration-check:
     name: "installation check"
     needs: [ deploy, compute-release-service-versions ]
-    uses: mage-os/github-actions/.github/workflows/integration.yaml@main
+    uses: graycoreio/github-actions-magento2/.github/workflows/integration.yaml@v9.6.0
     with:
       package_name: mage-os/demo-package
       use_local_source: false
