@@ -114,10 +114,16 @@ jobs:
       magento_repository: ${{ inputs.repo }}
       magento_version: "mage-os/project-community-edition:${{ inputs.mageos_release }}"
       artifact_name: "e2e-report-${{ inputs.mageos_release }}"
-      # suite_ref defaults to the github-actions default branch, like the
-      # uses: ref. Unlike the installation check, whose tests ship inside the
-      # released package, this suite is fetched at run time -- whether to pin
-      # both to a tag is still open.
+      # The suite is fetched at run time, unlike the installation check's
+      # tests, which ship inside the released package. So it is pinned to a
+      # tag: a branch would let a later merge to the suite change what this
+      # release was gated on. Moving the gate to a newer suite is a change to
+      # suite_ref here. Named explicitly rather than left to e2e.yaml's
+      # defaults, so the gate does not move when those do.
+      suite_repository: mage-os-lab/e2e-tests
+      suite_ref: v0.1.0
+      test_directory: "."
+      fixture_profile: fixtures/mageos-e2e.xml
   publish-release-tag:
     name: "Publish release tag"
     # e2e-check is in needs for ordering only. success() would cover it too,
