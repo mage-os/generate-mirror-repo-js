@@ -116,12 +116,13 @@ jobs:
       artifact_name: "e2e-report-${{ inputs.mageos_release }}"
       # The suite is fetched at run time, unlike the installation check's
       # tests, which ship inside the released package. So it is pinned to a
-      # tag: a branch would let a later merge to the suite change what this
-      # release was gated on. Moving the gate to a newer suite is a change to
+      # commit: a branch would let a later merge to the suite change what this
+      # release was checked against, and a tag can be moved by anyone with
+      # write access to the suite. Moving to a newer suite is a change to
       # suite_ref here. Named explicitly rather than left to e2e.yaml's
-      # defaults, so the gate does not move when those do.
+      # defaults, so the check does not move when those do.
       suite_repository: mage-os-lab/e2e-tests
-      suite_ref: v0.1.0
+      suite_ref: 3dd77e767d91a9f97eeb1958522c8209c6a0be12 # v0.1.0
       test_directory: "."
       fixture_profile: fixtures/mageos-e2e.xml
   publish-release-tag:
