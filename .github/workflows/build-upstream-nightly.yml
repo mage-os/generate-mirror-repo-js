@@ -43,7 +43,7 @@ jobs:
         id: supported-version
   integration-check:
     needs: [deploy, compute-nightly-service-versions]
-    uses: mage-os/github-actions/.github/workflows/integration.yaml@main
+    uses: graycoreio/github-actions-magento2/.github/workflows/integration.yaml@v9.6.0
     with:
       package_name: mage-os/demo-package
       use_local_source: false
