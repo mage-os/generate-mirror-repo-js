@@ -6,9 +6,9 @@ const configs = {
 };
 
 describe('requireHistory wiring', () => {
-  test('the mirror builds magento/product-community-edition only from release history', () => {
+  test('the mirror builds the Magento edition packages only from release history', () => {
     const magento2Instruction = configs.mirror.find(instruction => instruction.key === 'magento2');
-    expect(magento2Instruction.requireHistory).toEqual(['product-community-edition']);
+    expect(magento2Instruction.requireHistory).toEqual(['magento2-base', 'product-community-edition', 'project-community-edition']);
   });
 
   test.each(['mageos-release', 'mageos-nightly', 'upstream-nightly'])('%s builds resolve new versions from the template', name => {
