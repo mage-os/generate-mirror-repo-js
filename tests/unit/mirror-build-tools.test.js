@@ -618,6 +618,30 @@ describe('mirror-build-tools', () => {
         );
       });
 
+      test('should hold back all listed metapackages of a tag until every history file exists', async () => {
+        const instruction = createMockInstruction({
+          requireHistory: ['magento2-base', 'product-community-edition', 'project-community-edition'],
+          extraMetapackages: [
+            { name: 'project-community-edition', transform: [] },
+            { name: 'product-community-edition', transform: [] }
+          ]
+        });
+
+        for (const absent of instruction.requireHistory) {
+          createComposerJsonOnlyPackage.mockClear();
+          fs.existsSync.mockImplementation(file => !file.endsWith(`/${absent}/2.0.0.json`));
+          await sut.processMirrorInstruction(instruction, createMockReleaseContext());
+          expect(builtTags('project-community-edition')).toEqual(['1.0.0', '2.1.0']);
+          expect(builtTags('product-community-edition')).toEqual(['1.0.0', '2.1.0']);
+        }
+
+        createComposerJsonOnlyPackage.mockClear();
+        fs.existsSync.mockReturnValue(true);
+        await sut.processMirrorInstruction(instruction, createMockReleaseContext());
+        expect(builtTags('project-community-edition')).toEqual(['1.0.0', '2.0.0', '2.1.0']);
+        expect(builtTags('product-community-edition')).toEqual(['1.0.0', '2.0.0', '2.1.0']);
+      });
+
       test('should build every tag of a metapackage not listed, as release builds do', async () => {
         const instruction = createMockInstruction({
           extraMetapackages: [{ name: 'product-community-edition', transform: [] }]

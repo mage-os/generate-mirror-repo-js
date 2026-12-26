@@ -78,9 +78,8 @@ env:
   entrypoint: ${{ inputs.entrypoint }}
   delete_arg: ${{ inputs.delete && '--delete' || '' }}
   mageos_release: ${{ inputs.mageos_release }}
-  mageos_release_arg: ${{ inputs.mageos_release != '' && format('--mageosRelease="{0}"', inputs.mageos_release) || '' }}
-  upstream_release_arg: ${{ inputs.upstream_release != '' && format('--upstreamRelease="{0}"', inputs.upstream_release) || '' }}
-  release_refs_file_arg: ${{ inputs.release_refs_file != '' && format('--releaseRefsFile="{0}"', inputs.release_refs_file) || '' }}
+  upstream_release: ${{ inputs.upstream_release }}
+  release_refs_file: ${{ inputs.release_refs_file }}
   publish_tag: ${{ inputs.publish_tag }}
   ledger_file: ${{ inputs.ledger != '' && format('resource/ledger/{0}.tsv', inputs.ledger) || '' }}
   ledger_mode_arg: ${{ inputs.enforce_ledger && '--mode=gate --update' || '--mode=report --expectDiff="*/project-community-edition-*,*/project-minimal-edition-*"' }}
@@ -127,7 +126,8 @@ jobs:
 
       - run: |
           node ${{ env.entrypoint }} --outputDir=build/packages --gitRepoDir=generate-repo/repositories --repoUrl="${{ env.repo }}" \
-            ${{ env.mageos_release_arg }} ${{ env.upstream_release_arg }} ${{ env.release_refs_file_arg }}
+            ${mageos_release:+"--mageosRelease=$mageos_release"} ${upstream_release:+"--upstreamRelease=$upstream_release"} \
+            ${release_refs_file:+"--releaseRefsFile=$release_refs_file"}
         name: "Generate the packages for the composer repo"
 
       # Composer create-project and composer require have limited support for commit hashes, they check composer-plugin-api constraints
@@ -159,7 +159,7 @@ jobs:
 
       - run: |
           node bin/package-ledger.js verify --ledger="${{ env.ledger_file }}" --satisOutputDir=build --repoUrl="${{ env.repo }}" \
-            ${{ env.ledger_mode_arg }} ${{ env.ledger_alias_repoint_arg }} --changedArchivesFile="$RUNNER_TEMP/changed-archives.txt"
+            ${{ env.ledger_mode_arg }} ${{ env.ledger_alias_repoint_arg }}
         name: "Verify the packages against the ledger"
         if: ${{ inputs.ledger != '' }}
       # Uploaded before the ledger is handed over, so the release tag can still be pushed from this run
@@ -234,16 +234,11 @@ jobs:
               -H "Content-Type: application/json" \
               --data "$1"
           }
-          # include/all$<hash>.json has content-unique URLs, and so do zips, except the ones verify lists as changed.
+          # include/all$<hash>.json has content-unique URLs. Zips do not: a repointed alias or a corrected ledger row changes
+          # them in place. All are purged, as a list of the changed ones would be lost if a deploy fails after recording the ledger.
           # The root page can't be targeted by prefix without matching the whole host, and purge types can't be mixed per request.
-          purge "{\"prefixes\":[\"$host/p2/\",\"$host/packages.json\"]}"
+          purge "{\"prefixes\":[\"$host/p2/\",\"$host/packages.json\",\"$host/packages/\"]}"
           purge "{\"files\":[\"https://$host/\",\"https://$host/index.html\"]}"
-          changed_archives="$RUNNER_TEMP/changed-archives.txt"
-          if [ -s "$changed_archives" ]; then
-            # Cloudflare takes at most 30 URLs per request
-            jq -Rn '[inputs] | range(0; length; 30) as $i | {files: .[$i:$i + 30]}' -c "$changed_archives" \
-              | while read -r batch; do purge "$batch"; done
-          fi
 
       # A preview must reproduce the ledger apart from the project packages. The run only fails here, after the deploy.
       - run: |
