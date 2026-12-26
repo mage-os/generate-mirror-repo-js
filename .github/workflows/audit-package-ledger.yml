@@ -40,10 +40,13 @@ jobs:
         id: audit
         shell: bash
         run: |
-          set -o pipefail
-          node bin/package-ledger.js audit --checkTimes --ledger="resource/ledger/$ledger.tsv" --repoUrl="$repo" 2>&1 | tee "$RUNNER_TEMP/audit.log"
+          exit_code=0
+          node bin/package-ledger.js audit --checkTimes --ledger="resource/ledger/$ledger.tsv" --repoUrl="$repo" 2>&1 | tee "$RUNNER_TEMP/audit.log" || exit_code=$?
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          exit $exit_code
+      # Exit code 2 is a repository that could not be reached. That only fails the run, and says nothing about its contents.
       - name: "Open, update or close the audit issue"
-        if: ${{ !cancelled() && (steps.audit.outcome == 'success' || steps.audit.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.audit.outputs.exit_code == '0' || steps.audit.outputs.exit_code == '1') }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

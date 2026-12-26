@@ -268,12 +268,20 @@ describe('bin/package-ledger.js', () => {
     let repoUrl;
     let served;
     let requests;
+    let unavailable;
 
     beforeEach(async () => {
       requests = [];
+      unavailable = {};
+      // Skips the wait between retries
+      fs.writeFileSync(path.join(dir, 'no-wait.js'), 'const wait = setTimeout; global.setTimeout = callback => wait(callback, 0);');
       server = http.createServer((request, response) => {
         const file = decodeURIComponent(request.url.split('?')[0]);
         requests.push(file);
+        if (unavailable[file]-- > 0) {
+          response.writeHead(503);
+          return response.end();
+        }
         response.writeHead(file in served ? 200 : 404);
         response.end(served[file] || '');
       });
@@ -304,7 +312,7 @@ describe('bin/package-ledger.js', () => {
 
     const audit = () => new Promise(resolve => execFile(
       process.execPath,
-      [CLI, 'audit', `--ledger=${ledgerFile}`, `--repoUrl=${repoUrl}`, '--checkTimes'],
+      ['--require', './no-wait.js', CLI, 'audit', `--ledger=${ledgerFile}`, `--repoUrl=${repoUrl}`, '--checkTimes'],
       {cwd: dir, encoding: 'utf8'},
       (error, stdout) => resolve({status: error ? error.code : 0, stdout})
     ));
@@ -313,6 +321,35 @@ describe('bin/package-ledger.js', () => {
       const result = await audit();
       expect(result.status).toBe(0);
       expect(requests.filter(file => file === '/packages.json')).toHaveLength(1);
+    });
+
+    it('retries a request the server fails', async () => {
+      unavailable = {[`/p2/${name}.json`]: 2};
+      expect((await audit()).status).toBe(0);
+    });
+
+    it('exits 2 when the server stays unavailable', async () => {
+      unavailable = {[`/p2/${name}.json`]: Infinity};
+      const result = await audit();
+      expect(result.status).toBe(2);
+      expect(result.stdout).toContain('HTTP 503');
+    });
+
+    it('exits 1 when a difference was found before the server became unavailable', async () => {
+      served['/include/all$abc.json'] = JSON.stringify({packages: {}});
+      unavailable = {[`/p2/${name}.json`]: Infinity};
+      expect((await audit()).status).toBe(1);
+    });
+
+    it.each([
+      ['is missing', () => delete served[`/p2/${name}.json`], 'HTTP 404'],
+      ['is no JSON', () => served[`/p2/${name}.json`] = '<html>', 'Invalid JSON'],
+    ])('exits 1 without a retry when a metadata file %s', async (_, change, failure) => {
+      change();
+      const result = await audit();
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(`FAILED: ${failure}`);
+      expect(requests.filter(file => file === `/p2/${name}.json`)).toHaveLength(1);
     });
 
     it.each([

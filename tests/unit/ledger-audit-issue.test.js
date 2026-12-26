@@ -99,7 +99,7 @@ describe('bin/ledger-audit-issue.js', () => {
     expect(create.body).toContain('@mage-os/infrastructure');
     expect(create.body).toContain('https://mirror.example.com/');
     expect(create.body).toContain(RUN_URL);
-    expect(create.body).toContain('```\nPackage ledger audit\nFAILED: does not match\n```\n');
+    expect(create.body).toContain('```\nFAILED: does not match\nPackage ledger audit\n```\n');
   });
 
   test('ignores open issues with the label and another title', () => {
@@ -173,15 +173,24 @@ describe('bin/ledger-audit-issue.js', () => {
     expect(calls()).toEqual([]);
   });
 
+  test('starts with the failures and the status counts of a long report', () => {
+    const differences = Array.from({length: 300}, (_, i) => `acme/pkg-${i}  1.0.0`);
+    run('failure', ['Audit of mirror', 'modified  300', ...differences, 'FAILED: does not match'].join('\n'));
+
+    const {inside} = splitFence(calls()[2].body);
+    expect(inside.split('\n').slice(0, 4)).toEqual(['FAILED: does not match', 'Audit of mirror', 'modified  300', 'acme/pkg-0  1.0.0']);
+    expect(inside.split('\n')).toHaveLength(100);
+  });
+
   test('keeps hostile output inside the code fence', () => {
     const hostile = [
-      ...Array.from({length: 300}, (_, i) => `acme/pkg-${i}  1.0.0`),
       `${marker('forged')}`,
       '```',
       '@mage-os/everyone [click](https://evil.example/) <img src=x>',
       'text\r``````````\r# heading',
       '`'.repeat(40),
       'FAILED: \u0000\u001b[31mred\u001b[0m',
+      ...Array.from({length: 300}, (_, i) => `acme/pkg-${i}  1.0.0`),
     ].join('\n');
 
     run('failure', hostile);
@@ -195,7 +204,7 @@ describe('bin/ledger-audit-issue.js', () => {
     expect(closes).toEqual([last]);
     expect(inside).toContain('@mage-os/everyone');
     expect(inside).toContain('FAILED: [31mred[0m');
-    expect(inside).not.toContain('acme/pkg-0 ');
+    expect(inside).not.toContain('acme/pkg-299 ');
   });
 
   test.each([

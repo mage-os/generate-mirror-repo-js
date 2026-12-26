@@ -52,13 +52,15 @@ function ghWithBody(args, body) {
 // The audit output repeats what a possibly tampered server serves, so it goes in a code fence it cannot close
 function outputBlock(log) {
   const lines = log.toString('utf8').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trimEnd().split('\n');
-  let text = lines.slice(-MAX_LINES).join('\n');
+  const isFailure = line => line.startsWith('FAILED: ');
+  // The failures first, then the report from its status counts on
+  let text = [...lines.filter(isFailure), ...lines.filter(line => !isFailure(line))].slice(0, MAX_LINES).join('\n');
   if (Buffer.byteLength(text) > MAX_BYTES) {
-    text = Buffer.from(text).subarray(-MAX_BYTES).toString('utf8').replace(/^�+/, '');
+    text = Buffer.from(text).subarray(0, MAX_BYTES).toString('utf8').replace(/�+$/, '');
   }
   const longestBackticks = Math.max(0, ...(text.match(/`+/g) || []).map(run => run.length));
   const fence = '`'.repeat(Math.max(3, longestBackticks + 1));
-  return `Last lines of the audit output, the full report is in the run:\n\n${fence}\n${text}\n${fence}\n`;
+  return `Start of the audit output, the full report is in the run:\n\n${fence}\n${text}\n${fence}\n`;
 }
 
 // Not gh issue list, which searches and can miss an issue opened moments ago

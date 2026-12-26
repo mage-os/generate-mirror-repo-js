@@ -249,7 +249,7 @@ The `audit package ledger` workflow runs this daily against both production repo
 differ from the ledger. It stays red for a repository until its first production deploy with the ledger, because
 the live metadata has no `published-time` before that. A failing audit opens an issue labelled `ledger-audit` for the
 repository that mentions `@mage-os/infrastructure`, and comments on it when the output changes. The issue is closed
-when the audit passes again.
+when the audit passes again. A repository that can not be reached, after retries, only fails the run.
 
 ### Ref ledger
 

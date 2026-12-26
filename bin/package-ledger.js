@@ -67,20 +67,38 @@ function requireOption(name) {
   return options[name];
 }
 
-async function fetchOk(url) {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw Object.assign(new Error(`HTTP ${response.status} for ${url}`), {status: response.status});
+const RETRY_DELAYS = [1000, 5000, 15000];
+
+/** Errors are marked unreachable if the server gave no usable answer, as opposed to one that is wrong. */
+async function fetchText(url) {
+  for (let attempt = 0; ; attempt++) {
+    let error;
+    try {
+      const response = await fetch(url, {signal: AbortSignal.timeout(60000)});
+      if (response.ok) {
+        return await response.text();
+      }
+      error = Object.assign(new Error(`HTTP ${response.status} for ${url}`), {
+        status: response.status,
+        unreachable: response.status >= 500 || response.status === 429,
+      });
+    } catch (exception) {
+      error = Object.assign(new Error(`${exception.message} for ${url}`), {unreachable: true});
+    }
+    if (!error.unreachable || attempt === RETRY_DELAYS.length) {
+      throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS[attempt]));
   }
-  return response;
 }
 
 async function fetchJson(url) {
-  return (await fetchOk(url)).json();
-}
-
-async function fetchText(url) {
-  return (await fetchOk(url)).text();
+  const text = await fetchText(url);
+  try {
+    return JSON.parse(text);
+  } catch (exception) {
+    throw new Error(`Invalid JSON in ${url}: ${exception.message}`);
+  }
 }
 
 function report(results, title) {
@@ -188,7 +206,19 @@ async function verify() {
   }
 }
 
+/** Exits 1 if the repository differs from the ledger, 2 if that could not be checked. */
 async function audit() {
+  try {
+    await compareRepository();
+  } catch (exception) {
+    if (exception.unreachable) {
+      throw exception;
+    }
+    fail([exception.message || String(exception)]);
+  }
+}
+
+async function compareRepository() {
   const repoUrl = requireOption('repoUrl');
   const rows = ledger.readLedger(options.ledger);
   const packagesJson = await fetchJson(`${repoUrl.replace(/\/$/, '')}/packages.json`);
@@ -225,5 +255,6 @@ async function bootstrap() {
 
 commands[options.command]().catch(exception => {
   console.log(exception.message || exception);
-  process.exit(2);
+  // A difference found before the error still counts
+  process.exit(process.exitCode || 2);
 });
