@@ -210,7 +210,8 @@ Checked before anything is built, for deploys with a ledger:
 
 - A production deploy of a `mageos_release` requires `publish_tag`.
 - `publish_tag` on a preview repository fails.
-- A `mageos_release` that is already in the ledger fails. Published releases are immutable.
+
+A `mageos_release` whose tag was already pushed fails during the build. Published releases are immutable.
 
 Things to know when running the `Build, deploy & check Mirror` and `Build, deploy & check Release` workflows:
 
@@ -219,13 +220,13 @@ Things to know when running the `Build, deploy & check Mirror` and `Build, deplo
   away on purpose, change its row in the ledger with a reviewed pull request, then deploy.
   The same goes for a wrong `published-time`.
 - If a deploy fails after the ledger was committed, do not re-run the failed run. Its build stamps the new versions
-  with a new time, which conflicts with the recorded ledger. Start a new run, which uses the recorded ledger. For a
-  release, first run the `push-release-tag.yml` workflow with the release and the id of the failed run, which pushes
-  the tag from that run's working copies artifact (only a run of the release workflow dispatched on `main`). Then
-  leave `mageos_release` empty in the new run, as the guard refuses a published release, and set `full_rebuild`, as
-  the live metadata does not have the recorded versions.
+  with a new time, which conflicts with the recorded ledger. Start a new run with the same inputs and
+  `full_rebuild`, as the live metadata does not have the recorded versions. This goes for a release too, as its tag is only pushed after the deploy. The gate fails if a source
+  branch or dependency changed since the failed run. Then pin the refs of that run with `release_refs_file`, or, if
+  the release never went live, remove its rows from the ledger with a reviewed pull request.
 - The release tag is pushed once the ledger is recorded and the packages are deployed, without waiting for the
-  installation check. The working copies are kept as a workflow artifact for 90 days, to push a lost tag.
+  installation check. The working copies are kept as a workflow artifact for 90 days. If only pushing the
+  tag failed, run the `push-release-tag.yml` workflow with the release and the id of that run.
 
 The reusable `deploy.yml` workflow takes these inputs:
 

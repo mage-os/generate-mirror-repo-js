@@ -122,9 +122,9 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: |
-          node bin/package-ledger.js guard --ledger="$ledger_file" --target=${{ inputs.enforce_ledger && 'production' || 'preview' }} \
+          node bin/package-ledger.js guard --target=${{ inputs.enforce_ledger && 'production' || 'preview' }} \
             --mageosRelease="$mageos_release" --publishTag=${{ inputs.publish_tag }}
-        name: "Check the deploy inputs against the ledger"
+        name: "Check the deploy inputs"
         if: ${{ inputs.ledger != '' }}
       - run: node bin/package-ledger.js base --ledger="$ledger_file" --repoUrl="$repo" --satisOutputDir=build
         name: "Fetch the live metadata the incremental build adds to"
@@ -183,8 +183,7 @@ jobs:
             ${{ env.ledger_mode_arg }} ${{ env.ledger_alias_repoint_arg }} ${{ env.incremental == 'true' && '--incremental' || '' }}
         name: "Verify the packages against the ledger"
         if: ${{ inputs.ledger != '' }}
-      # Uploaded before the ledger is handed over, so the release tag can still be pushed from this run
-      # if the deploy fails after the ledger was recorded
+      # Kept so push-release-tag.yml can still push the release tag if only that failed
       - run: cd generate-repo && tar -cf "../release-build-working-copies-$mageos_release.tar" repositories && cd ..
         name: Tar git working copies
         if: ${{ success() && env.mageos_release != '' && env.publish_tag == 'true' }}

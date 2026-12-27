@@ -184,7 +184,7 @@ describe('bin/package-ledger.js', () => {
       [['--target=preview', '--publishTag=false'], 0],
       [['--target=production', '--mageosRelease=2.1.0', '--publishTag=false'], 1],
       [['--target=preview', '--mageosRelease=2.1.0', '--publishTag=true'], 1],
-      [['--target=preview', '--mageosRelease=2.0.0', '--publishTag=false'], 1],
+      [['--target=production', '--mageosRelease=2.0.0', '--publishTag=true'], 0],
       [['--target=production', '--mageosRelease=2.1.0', '--publishTag='], 2],
       [['--target=staging', '--publishTag=false'], 2],
     ])('with %j exits %i', (args, status) => {
