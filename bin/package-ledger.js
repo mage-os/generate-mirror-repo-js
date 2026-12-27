@@ -121,7 +121,7 @@ async function guard() {
   if (!['true', 'false'].includes(options.publishTag)) {
     throw new Error('--publishTag must be "true" or "false"');
   }
-  const failures = ledger.guardFailures(ledger.readLedger(options.ledger), {
+  const failures = ledger.guardFailures({
     target,
     mageosRelease: options.mageosRelease || '',
     publishTag: options.publishTag === 'true',
