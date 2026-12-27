@@ -26,8 +26,6 @@ const STATUS = {
 // The exact format satis writes, so ledger and satis output compare as strings.
 const TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/;
 
-const RELEASE_PACKAGE = 'mage-os/product-community-edition';
-
 const NEW_VERSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -481,19 +479,18 @@ function nextRows(results) {
 /**
  * Reasons a deploy must not start, checked before anything is built.
  *
- * @param {Array<Object>} rows Ledger rows
+ * A release already in the ledger is fine: it is the retry of a deploy that failed after recording it. One that was
+ * published has its tag pushed, which fails the build.
+ *
  * @param {{target: String, mageosRelease: String, publishTag: Boolean}} options target is "production" or "preview"
  */
-function guardFailures(rows, {target, mageosRelease = '', publishTag = false}) {
+function guardFailures({target, mageosRelease = '', publishTag = false}) {
   const failures = [];
   if (target === 'production' && mageosRelease && !publishTag) {
     failures.push(`A production deploy of release ${mageosRelease} has to publish the release tag`);
   }
   if (target === 'preview' && publishTag) {
     failures.push('A preview deploy can not publish a release tag');
-  }
-  if (mageosRelease && rows.some(row => row.name === RELEASE_PACKAGE && row.version === mageosRelease)) {
-    failures.push(`Release ${mageosRelease} is already published: ${RELEASE_PACKAGE} ${mageosRelease} is in the ledger`);
   }
   return failures;
 }

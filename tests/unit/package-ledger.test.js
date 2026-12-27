@@ -402,42 +402,29 @@ describe('package-ledger', () => {
   });
 
   describe('guardFailures', () => {
-    const rows = [row({name: 'mage-os/product-community-edition', version: '2.0.0'})];
-
     it('accepts a production release that publishes its tag', () => {
-      expect(sut.guardFailures(rows, {target: 'production', mageosRelease: '2.1.0', publishTag: true})).toEqual([]);
+      expect(sut.guardFailures({target: 'production', mageosRelease: '2.1.0', publishTag: true})).toEqual([]);
     });
 
     it('accepts deploys without a release', () => {
-      expect(sut.guardFailures(rows, {target: 'production', mageosRelease: '', publishTag: false})).toEqual([]);
-      expect(sut.guardFailures(rows, {target: 'preview', mageosRelease: '', publishTag: false})).toEqual([]);
+      expect(sut.guardFailures({target: 'production', mageosRelease: '', publishTag: false})).toEqual([]);
+      expect(sut.guardFailures({target: 'preview', mageosRelease: '', publishTag: false})).toEqual([]);
     });
 
     it('accepts a preview of a new release without a tag', () => {
-      expect(sut.guardFailures(rows, {target: 'preview', mageosRelease: '2.1.0', publishTag: false})).toEqual([]);
+      expect(sut.guardFailures({target: 'preview', mageosRelease: '2.1.0', publishTag: false})).toEqual([]);
     });
 
     it('requires a production release to publish its tag', () => {
-      expect(sut.guardFailures(rows, {target: 'production', mageosRelease: '2.1.0', publishTag: false})).toEqual([
+      expect(sut.guardFailures({target: 'production', mageosRelease: '2.1.0', publishTag: false})).toEqual([
         'A production deploy of release 2.1.0 has to publish the release tag',
       ]);
     });
 
     it('refuses to publish a tag from a preview', () => {
-      expect(sut.guardFailures(rows, {target: 'preview', mageosRelease: '2.1.0', publishTag: true})).toEqual([
+      expect(sut.guardFailures({target: 'preview', mageosRelease: '2.1.0', publishTag: true})).toEqual([
         'A preview deploy can not publish a release tag',
       ]);
-    });
-
-    it.each(['production', 'preview'])('refuses a release that is already in the ledger on %s', target => {
-      expect(sut.guardFailures(rows, {target, mageosRelease: '2.0.0', publishTag: target === 'production'})).toEqual([
-        'Release 2.0.0 is already published: mage-os/product-community-edition 2.0.0 is in the ledger',
-      ]);
-    });
-
-    it('only looks at the release metapackage', () => {
-      const moduleRows = [row({name: 'mage-os/module-catalog', version: '2.1.0'})];
-      expect(sut.guardFailures(moduleRows, {target: 'production', mageosRelease: '2.1.0', publishTag: true})).toEqual([]);
     });
   });
 
