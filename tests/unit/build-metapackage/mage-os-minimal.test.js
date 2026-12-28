@@ -55,7 +55,7 @@ const THIRD_PARTY_PACKAGES = [
   'colinmollenhour/cache-backend-redis',
   'colinmollenhour/credis',
   'colinmollenhour/php-redis-session-abstract',
-  'creatuity/magento2-interceptors',
+  'fsw2/magento2-interceptors',
   'guzzlehttp/guzzle',
   'pelago/emogrifier',
   'phpseclib/mcrypt_compat',

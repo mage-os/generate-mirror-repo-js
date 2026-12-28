@@ -560,7 +560,7 @@ describe('mage-os-community-edition', () => {
       const unsortedRequire = () => ({
         'mage-os/page-builder': '2.4.6',
         'mage-os/inventory-metapackage': '2.4.6',
-        'creatuity/magento2-interceptors': '1.0.0',
+        'fsw2/magento2-interceptors': '1.0.0',
       });
 
       it('re-sorts require keys alphabetically for releases at or above 2.0.0', async () => {

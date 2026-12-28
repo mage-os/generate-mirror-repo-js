@@ -34,7 +34,7 @@ async function transformMageOSMinimalProduct(composerConfig, instruction, metapa
     'colinmollenhour/cache-backend-redis',
     'colinmollenhour/credis',
     'colinmollenhour/php-redis-session-abstract',
-    'creatuity/magento2-interceptors',
+    'fsw2/magento2-interceptors',
     'guzzlehttp/guzzle',
     'laminas/laminas-captcha',
     'laminas/laminas-code',
