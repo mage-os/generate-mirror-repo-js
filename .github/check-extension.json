@@ -1,0 +1,8 @@
+{
+  "jobs": {
+    "unit-test-extension": false,
+    "compile-extension": false,
+    "coding-standard": false,
+    "integration_test": true
+  }
+}
