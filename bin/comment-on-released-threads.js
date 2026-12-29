@@ -44,7 +44,7 @@ async function main() {
   };
 
   print(`## Release comments for ${repo} ${previous}...${release}${post ? '' : ' (dry run)'}\n`);
-  print('| Thread | Pull requests | Result |\n|---|---|---|');
+  print('| Thread | Pull requests | Comment |\n|---|---|---|');
   let failed = 0;
   let aborted = false;
   for (const target of targets) {
@@ -54,7 +54,8 @@ async function main() {
     if (!reason && aborted) {
       result = 'not posted: stopped after GitHub refused a comment';
     } else if (!reason && !post) {
-      result = `would say "${thread.type === 'Issue' ? 'fixed' : 'published'}"`;
+      // The marker is an HTML comment on its own line, invisible on GitHub
+      result = `would post: ${buildComment({target, thread, release, repo}).split('\n')[0]}`;
     } else if (!reason) {
       try {
         const {html_url: url} = await github.comment(target.ref, buildComment({target, thread, release, repo}));
