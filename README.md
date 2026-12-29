@@ -298,6 +298,19 @@ before announcing the release.
 - Create a Wordpress update post on mage-os.org, based on [an existing release post](https://mage-os.org/releases/release-mage-os-distribution-1-0-5/), with the new release info incorporated.
 - Share the new release info on Discord #announcements and LinkedIn.
 
+### 5. Comment on the released issues and pull requests
+
+The release build ends with a "List release comments" job. Its summary lists the pull requests in the release, the
+issues they fix, and the upstream issues and pull requests they fix or backport.
+
+- Check the list. An upstream thread is only included if the pull request description says `Fixes magento/magento2#N` or
+  `Backport of magento/magento2#N`. Edit the description if one is missing or wrong.
+- Execute [Comment on released issues and PRs](https://github.com/mage-os/generate-mirror-repo-js/actions/workflows/comment-on-released-threads.yml)
+  with "Post the comments" checked. It is safe to run again: a thread never gets a second comment.
+
+Posting needs the `RELEASE_COMMENT_TOKEN` secret, a classic personal access token with the `public_repo` scope. Use an
+account without write access to the Mage-OS repositories, since that scope covers everything the account can write to.
+
 ## Copyright 2022 Vinai Kopp, Mage-OS
 
 Distributed under the terms of the 3-Clause BSD Licence.

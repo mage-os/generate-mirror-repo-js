@@ -1,0 +1,60 @@
+name: Comment on released issues and PRs
+
+# Lists the threads after a release was tagged. Posting is a separate, manual run with "post" checked,
+# because the comments notify people and most of them are on the upstream tracker.
+on:
+  workflow_dispatch:
+    inputs:
+      mageos_release:
+        description: 'The tagged Mage-OS version (e.g. 1.0.0)'
+        required: true
+        type: string
+      previous_release:
+        description: 'Version to compare with (default: the preceding release)'
+        required: false
+        default: ''
+        type: string
+      post:
+        description: 'Post the comments (unchecked: only list them)'
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      mageos_release:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comment-on-released-threads
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    name: "${{ inputs.post && 'Post' || 'List' }} release comments"
+    runs-on: ubuntu-latest
+    if: ${{ !inputs.post || contains('["vinai", "rhoerr", "marcelmtz", "mage-os-ci"]', github.actor) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - name: List the threads
+        if: ${{ !inputs.post }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.mageos_release }}
+          PREVIOUS: ${{ inputs.previous_release }}
+        run: node bin/comment-on-released-threads.js --release="$RELEASE" ${PREVIOUS:+--previousRelease="$PREVIOUS"}
+      - name: Post the comments
+        if: ${{ inputs.post }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_COMMENT_TOKEN }}
+          RELEASE: ${{ inputs.mageos_release }}
+          PREVIOUS: ${{ inputs.previous_release }}
+        run: node bin/comment-on-released-threads.js --post --release="$RELEASE" ${PREVIOUS:+--previousRelease="$PREVIOUS"}

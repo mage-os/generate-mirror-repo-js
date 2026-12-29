@@ -100,3 +100,9 @@ jobs:
 
     secrets:
       MAGE_OS_CI_TOKEN: ${{ secrets.MAGE_OS_CI_TOKEN }}
+  list-release-comments:
+    name: "List release comments"
+    needs: publish-release-tag
+    uses: ./.github/workflows/comment-on-released-threads.yml
+    with:
+      mageos_release: ${{ inputs.mageos_release }}
