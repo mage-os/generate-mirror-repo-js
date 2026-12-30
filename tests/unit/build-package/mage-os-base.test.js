@@ -1,4 +1,7 @@
-const {transformMageOSBaseSortLinks} = require('../../../src/build-package/mage-os-base');
+const {
+  transformMageOSBaseSortLinks,
+  transformMageOSBaseRemoveCronEntryPoint
+} = require('../../../src/build-package/mage-os-base');
 
 const unsortedReplace = () => ({
   'trentrichardson/jquery-timepicker-addon': '1.4.3',
@@ -60,5 +63,35 @@ describe('transformMageOSBaseSortLinks', () => {
     const result = transformMageOSBaseSortLinks({name: 'mage-os/magento2-base'}, instruction, {version: '3.2.1'});
     expect(result['require-dev']).toBeUndefined();
     expect(result.replace).toBeUndefined();
+  });
+});
+
+describe('transformMageOSBaseRemoveCronEntryPoint', () => {
+  const template = require('../../../resource/composer-templates/mage-os/magento2-base/template.json');
+  const base = () => JSON.parse(JSON.stringify(template));
+  const mapped = composerConfig => composerConfig.extra.map.map(([source]) => source);
+  const withoutCron = mapped(template).filter(source => source !== 'pub/cron.php');
+
+  test.each([
+    ['a new release', {version: '5.0.0', ref: 'prep-release/mage-os-5.0.0'}],
+    ['a pre-release of 5.0.0', {version: '5.0.0-beta1', ref: 'prep-release/mage-os-5.0.0-beta1'}],
+    ['a rebuild of a later tag, which sets ref not version', {ref: '5.1.0'}],
+    ['a nightly, which builds from a branch', {ref: 'main'}],
+  ])('removes only pub/cron.php from the map for %s', (_, release) => {
+    const result = transformMageOSBaseRemoveCronEntryPoint(base(), instruction, release);
+    expect(mapped(result)).toEqual(withoutCron);
+  });
+
+  test.each([
+    ['a rebuild of a 4.x tag', {ref: '4.2.0'}],
+    ['a new 4.x release, whose core still has the file', {version: '4.3.0', ref: 'prep-release/mage-os-4.3.0'}],
+  ])('leaves the map untouched for %s', (_, release) => {
+    const result = transformMageOSBaseRemoveCronEntryPoint(base(), instruction, release);
+    expect(result).toEqual(template);
+  });
+
+  test('accepts a config that has no map', () => {
+    const input = {name: 'mage-os/magento2-base'};
+    expect(transformMageOSBaseRemoveCronEntryPoint(input, instruction, {ref: 'main'})).toEqual({name: 'mage-os/magento2-base'});
   });
 });

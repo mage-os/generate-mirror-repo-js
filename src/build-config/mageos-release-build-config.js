@@ -10,7 +10,8 @@ const {
   transformMageOSMinimalProduct
 } = require('../build-metapackage/mage-os-minimal');
 const {
-  transformMageOSBaseSortLinks
+  transformMageOSBaseSortLinks,
+  transformMageOSBaseRemoveCronEntryPoint
 } = require('../build-package/mage-os-base');
 
 const packagesConfig = require('./packages-config');
@@ -72,7 +73,8 @@ const releaseBuildConfig = {
     ],
     transform: {
       'magento/magento2-base': [
-        transformMageOSBaseSortLinks
+        transformMageOSBaseSortLinks,
+        transformMageOSBaseRemoveCronEntryPoint
       ],
     }
   },
