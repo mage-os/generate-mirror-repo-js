@@ -81,7 +81,7 @@ jobs:
   integration-check:
     name: "installation check"
     needs: [ deploy, compute-release-service-versions ]
-    uses: graycoreio/github-actions-magento2/.github/workflows/check-extension.yaml@v10.0.0
+    uses: graycoreio/github-actions-magento2/.github/workflows/check-extension.yaml@v10.0.1
     with:
       path: _test/demo-package
       matrix: ${{ needs.compute-release-service-versions.outputs.matrix }}

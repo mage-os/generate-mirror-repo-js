@@ -43,7 +43,7 @@ jobs:
         id: supported-version
   integration-check:
     needs: [deploy, compute-nightly-service-versions]
-    uses: graycoreio/github-actions-magento2/.github/workflows/check-extension.yaml@v10.0.0
+    uses: graycoreio/github-actions-magento2/.github/workflows/check-extension.yaml@v10.0.1
     with:
       path: _test/demo-package
       matrix: ${{ needs.compute-nightly-service-versions.outputs.matrix }}
