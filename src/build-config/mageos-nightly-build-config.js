@@ -7,6 +7,9 @@ const {
   transformMageOSCommunityEditionProject,
   transformMageOSCommunityEditionProduct
 } = require('../build-metapackage/mage-os-community-edition');
+const {
+  transformMageOSBaseRemoveCronEntryPoint
+} = require('../build-package/mage-os-base');
 const packagesConfig = require('./packages-config');
 const {mergeBuildConfigs} = require('../utils');
 
@@ -44,6 +47,10 @@ const branchBuildConfig = {
           }
           return composerJson;
         }
+      ],
+      // The template is shared with the upstream nightly, which still has pub/cron.php.
+      'magento/magento2-base': [
+        transformMageOSBaseRemoveCronEntryPoint
       ],
     }
   },

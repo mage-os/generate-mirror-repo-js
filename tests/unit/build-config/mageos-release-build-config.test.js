@@ -1,5 +1,8 @@
 const {buildConfig} = require('../../../src/build-config/mageos-release-build-config');
-const {transformMageOSBaseSortLinks} = require('../../../src/build-package/mage-os-base');
+const {
+  transformMageOSBaseSortLinks,
+  transformMageOSBaseRemoveCronEntryPoint
+} = require('../../../src/build-package/mage-os-base');
 
 describe('mageos-release-build-config wiring', () => {
   test('registers transformMageOSBaseSortLinks under the magento/magento2-base instruction-level transform key', () => {
@@ -11,5 +14,6 @@ describe('mageos-release-build-config wiring', () => {
     // instruction.transform[name] || instruction.transform[originalName], and originalName
     // is always the magento/ form regardless of --mageosVendor.
     expect(magento2Instruction.transform['magento/magento2-base']).toContain(transformMageOSBaseSortLinks);
+    expect(magento2Instruction.transform['magento/magento2-base']).toContain(transformMageOSBaseRemoveCronEntryPoint);
   });
 });
