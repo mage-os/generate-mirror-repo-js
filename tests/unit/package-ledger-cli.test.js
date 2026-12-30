@@ -273,8 +273,11 @@ describe('bin/package-ledger.js', () => {
     beforeEach(async () => {
       requests = [];
       unavailable = {};
-      // Skips the wait between retries
-      fs.writeFileSync(path.join(dir, 'no-wait.js'), 'const wait = setTimeout; global.setTimeout = callback => wait(callback, 0);');
+      // Skips the wait between retries, but leaves the timers of fetch alone
+      fs.writeFileSync(path.join(dir, 'no-wait.js'), `
+        const wait = setTimeout;
+        global.setTimeout = (callback, delay, ...args) => wait(callback, [1000, 5000, 15000].includes(delay) ? 0 : delay, ...args);
+      `);
       server = http.createServer((request, response) => {
         const file = decodeURIComponent(request.url.split('?')[0]);
         requests.push(file);
