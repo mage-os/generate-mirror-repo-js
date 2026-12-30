@@ -7,15 +7,29 @@ on:
         description: 'The Mage-OS Release Tag (e.g. 1.0.0)'
         required: true
         type: string
+      run_id:
+        description: 'The workflow run that uploaded the working copies artifact. Empty is the current run'
+        required: false
+        default: ''
+        type: string
 
     secrets:
       MAGE_OS_CI_TOKEN:
         description: "GitHub PAT for pushing the tag to remote repositories"
         required: true
+  workflow_dispatch:
+    inputs:
+      mageos_release:
+        description: 'The Mage-OS Release Tag (e.g. 1.0.0)'
+        required: true
+        type: string
+      run_id:
+        description: 'The id of the workflow run that uploaded the working copies artifact'
+        required: true
+        type: string
 
 env:
   mageos_release: ${{ inputs.mageos_release }}
-  github_pat: ${{ secrets.MAGE_OS_CI_TOKEN }}
 
 # For each repo working copy, do
 #   Transform the origin remote
@@ -27,11 +41,35 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     name: "Push git tags from repo working copies"
+    if: ${{ (contains(fromJSON('["vinai", "rhoerr", "marcelmtz", "mage-os-ci"]'), github.actor) && contains(fromJSON('["vinai", "rhoerr", "marcelmtz", "mage-os-ci"]'), github.triggering_actor)) }}
+    permissions:
+      actions: read
     steps:
+      # The pushes run inside the working copies, so they have to come from a release build of this repository
+      - name: "Check the run the working copies come from"
+        if: ${{ inputs.run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          run_id: ${{ inputs.run_id }}
+          default_branch: ${{ github.event.repository.default_branch }}
+        run: |
+          if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::run_id must be a workflow run id"
+            exit 1
+          fi
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" \
+            --jq '[.path, .event, .head_branch, .head_repository.full_name] | @tsv')
+          expected=$(printf '%s\t%s\t%s\t%s' .github/workflows/build-mageos-release.yml workflow_dispatch "$default_branch" "$GITHUB_REPOSITORY")
+          if [ "$run" != "$expected" ]; then
+            echo "::error::Run $run_id is no release build dispatched on $default_branch of $GITHUB_REPOSITORY ($run)"
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: release-build-working-copies-${{ env.mageos_release }}
-      - run: tar -xf release-build-working-copies-${{ env.mageos_release }}.tar
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ inputs.run_id != '' && github.token || '' }}
+      - run: tar -xf "release-build-working-copies-$mageos_release.tar"
         name: "Untar working copies"
       - run: git config --global user.email "info@mage-os.org" && git config --global user.name "Mage-OS CI"
         name: "Configure git identity"
@@ -42,12 +80,14 @@ jobs:
             if git remote -v | grep -qE 'https://github.com/mage-os/'; then
               echo Processing repository $(basename $(pwd))
               # Check if the tag exists before pushing
-              if git rev-parse "${{ env.mageos_release }}" >/dev/null 2>&1; then
+              if git rev-parse "$mageos_release" >/dev/null 2>&1; then
                 ORIG=$(git remote -v | grep push | awk '{print $2}')
-                NEW=${ORIG/https:\/\/github.com/https:\/\/mage-os-ci:${{ env.github_pat }}@github.com}
-                git push $NEW "${{ env.mageos_release }}"
+                NEW=${ORIG/https:\/\/github.com/https:\/\/mage-os-ci:$github_pat@github.com}
+                git -c core.hooksPath=/dev/null push $NEW "$mageos_release"
               fi
             fi
             cd -
           done
         name: "Push ${{ inputs.mageos_release }} to each origin for all repositories"
+        env:
+          github_pat: ${{ secrets.MAGE_OS_CI_TOKEN }}

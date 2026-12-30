@@ -217,6 +217,13 @@ async function createMetaPackagesSinceTag(instruction, metapackage, releaseConte
       dependencyVersions: (instruction.fixVersions?.[tag] ?? {})
     });
 
+    try {
+      assertHistory(instruction, metapackage, packageName, tag);
+    } catch (exception) {
+      console.log(exception.message);
+      continue;
+    }
+
     await createComposerJsonOnlyPackage(
       instruction,
       release,
@@ -240,6 +247,30 @@ async function createMetaPackagesSinceTag(instruction, metapackage, releaseConte
     );
   }
   return tags;
+}
+
+/**
+ * Without a history file the metapackage requires the newest tag of each
+ * dependency in its template, and the version is published and frozen with
+ * whatever that was on the day it was built. The metapackages listed in
+ * instruction.requireHistory also require each other at the exact version, so
+ * none of them is built for a tag until all of the listed files exist.
+ *
+ * @param {repositoryBuildDefinition} instruction
+ * @param {Object} metapackage
+ * @param {String} packageName
+ * @param {String} tag
+ */
+function assertHistory(instruction, metapackage, packageName, tag) {
+  if (!instruction.requireHistory?.includes(metapackage.name)) return;
+
+  const missing = instruction.requireHistory
+    .map(name => `resource/history/${instruction.vendor}/${name}/${tag}.json`)
+    .filter(file => !fs.existsSync(`${__dirname}/../${file}`));
+  if (missing.length) {
+    // An Error rather than a {message} object, so the tag counts as a failure worth retrying.
+    throw new Error(`Not building ${packageName} ${tag}: no release history file ${missing.join(', ')}`);
+  }
 }
 
 /**
@@ -287,6 +318,7 @@ async function processMirrorInstruction(instruction, releaseContext) {
 }
 
 module.exports = {
+  assertHistory,
   copyAdditionalPackages,
   processMirrorInstruction
 }
