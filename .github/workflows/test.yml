@@ -28,3 +28,24 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  ledger-rows:
+    runs-on: ubuntu-latest
+    name: "Package ledger keeps its rows"
+    if: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v3
+      # A version whose row is lost, for example in a merge conflict, gets a new published-time on the next deploy
+      - run: |
+          git fetch --quiet --depth=1 origin "$GITHUB_BASE_REF"
+          versions() { cut -f1,2 | LC_ALL=C sort; }
+          failed=0
+          for file in $(git ls-tree --name-only FETCH_HEAD resource/ledger/ | grep -E '/(mirror|release)\.tsv$'); do
+            dropped=$(LC_ALL=C comm -23 <(git show "FETCH_HEAD:$file" | versions) <(versions < "$file"))
+            if [ -n "$dropped" ]; then
+              echo "::error::$file lacks $(wc -l <<< "$dropped") version(s) that are on $GITHUB_BASE_REF. Merge only if that is on purpose"
+              head -50 <<< "$dropped"
+              failed=1
+            fi
+          done
+          exit $failed
